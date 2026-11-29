@@ -24,5 +24,7 @@ public sealed class TechnicianApplicationRequest
     [Required, MaxLength(300)]
     public string? Address { get => _address; set => _address = value?.Trim(); }
 
+    public DateOnly? DateOfBirth { get; set; }
+
     public IFormFile? Document { get; set; }
 }

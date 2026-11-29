@@ -24,6 +24,9 @@ public sealed class RepairRequestsController(RepairConnectDbContext db) : ApiCon
             await db.ServiceCategories.CountAsync(c => ids.Contains(c.Id) && c.IsActive, ct) != ids.Length)
             return BadRequest(new { detail = "Choose available services and a valid urgency." });
 
+        if (input.PreferredDate.HasValue && input.PreferredDate.Value < DateOnly.FromDateTime(DateTime.Today))
+            return BadRequest(new { detail = "Preferred date for repair must not be in the past." });
+
         var requests = ids.Select(id => new RepairRequest
         {
             ClientUserId = CurrentUserId, CategoryId = id, Title = input.Title.Trim(),

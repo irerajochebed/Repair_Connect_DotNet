@@ -1,3 +1,4 @@
+@model RepairConnect.Pages.DashboardModel
 <section id="admin-workspace" class="admin-shell" aria-label="Administration workspace" hidden>
     <aside class="offcanvas-lg offcanvas-start admin-sidebar" tabindex="-1" id="admin-sidebar" aria-labelledby="admin-navigation-title">
         <a class="brand admin-sidebar-brand d-none d-lg-flex" asp-page="/Index">Repair<span class="brand-accent">Connect</span></a>
@@ -19,12 +20,37 @@
         <div class="workspace-heading admin-workspace-heading">
             <div><span class="eyebrow">ADMINISTRATION</span><h1>Hello, <span data-greeting-name>@User.Identity?.Name</span>.</h1></div>
         </div>
-    <div class="admin-metrics" id="admin-metrics" aria-label="Service overview" aria-busy="true">
-        <article class="panel admin-metric"><span>Clients</span><strong data-admin-metric="totalClients">—</strong></article>
-        <article class="panel admin-metric"><span>Technicians</span><strong data-admin-metric="totalTechnicians">—</strong></article>
-        <article class="panel admin-metric"><span>Awaiting review</span><strong data-admin-metric="pendingTechnicians">—</strong></article>
-        <article class="panel admin-metric"><span>Open requests</span><strong data-admin-metric="openRequests">—</strong></article>
-        <article class="panel admin-metric"><span>Completed jobs</span><strong data-admin-metric="completedBookings">—</strong></article>
+        @if (Model?.Notifications?.Any(n => !n.IsRead) == true)
+        {
+            <div class="admin-notifications-section mb-4" id="admin-notifications-container" aria-label="Admin notifications">
+                <h3 class="h6 text-muted mb-2">Recent notifications</h3>
+                @foreach (var note in Model.Notifications.Where(n => !n.IsRead))
+                {
+                    var userIdMatch = System.Text.RegularExpressions.Regex.Match(note.Link ?? "", @"userId=(\d+)");
+                    var reviewUserId = userIdMatch.Success ? userIdMatch.Groups[1].Value : null;
+                    <div class="alert alert-warning d-flex justify-content-between align-items-center mb-2" role="status" data-admin-notification-id="@note.Id" data-applicant-user-id="@reviewUserId">
+                        <div>
+                            <strong>@note.Title</strong>: @note.Message
+                            @if (!string.IsNullOrEmpty(reviewUserId))
+                            {
+                                <button type="button" class="btn btn-sm btn-link fw-semibold p-0 ms-2 text-decoration-none" data-admin-open-review="@reviewUserId">Review application</button>
+                            }
+                            else if (!string.IsNullOrEmpty(note.Link))
+                            {
+                                <a href="@note.Link" class="ms-2 fw-semibold" data-admin-nav-link>Review application</a>
+                            }
+                        </div>
+                        <small class="text-muted text-nowrap ms-2">@note.CreatedAt.ToLocalTime().ToString("MMM dd, HH:mm")</small>
+                    </div>
+                }
+            </div>
+        }
+    <div class="admin-metrics" id="admin-metrics" aria-label="Service overview" aria-busy="false">
+        <article class="panel admin-metric"><span>Clients</span><strong data-admin-metric="totalClients">@(Model?.Metrics?.TotalClients.ToString() ?? "—")</strong></article>
+        <article class="panel admin-metric"><span>Technicians</span><strong data-admin-metric="totalTechnicians">@(Model?.Metrics?.TotalTechnicians.ToString() ?? "—")</strong></article>
+        <article class="panel admin-metric"><span>Awaiting review</span><strong data-admin-metric="pendingTechnicians">@(Model?.Metrics?.PendingTechnicians.ToString() ?? "—")</strong></article>
+        <article class="panel admin-metric"><span>Open requests</span><strong data-admin-metric="openRequests">@(Model?.Metrics?.OpenRequests.ToString() ?? "—")</strong></article>
+        <article class="panel admin-metric"><span>Completed jobs</span><strong data-admin-metric="completedBookings">@(Model?.Metrics?.CompletedBookings.ToString() ?? "—")</strong></article>
     </div>
     <div class="admin-inline-error" id="admin-metrics-error" role="alert" hidden><span></span><button class="text-button" type="button" id="admin-retry-metrics">Retry</button></div>
 
@@ -83,7 +109,7 @@
             <div class="admin-form-error" id="admin-create-error" role="alert" hidden></div>
             <div><label class="form-label" for="admin-create-name">Username *</label><input class="form-control" id="admin-create-name" name="displayName" required maxlength="100" pattern=".*\S.*" autocomplete="name" /><div class="invalid-feedback" id="admin-create-name-error"></div></div>
             <div><label class="form-label" for="admin-create-phone">Phone <span class="optional">(optional)</span></label><input class="form-control" id="admin-create-phone" name="phoneNumber" type="tel" maxlength="20" autocomplete="off" /><div class="invalid-feedback" id="admin-create-phone-error"></div></div>
-            <div><label class="form-label" for="admin-create-dob">Date of birth (optional)</label><input class="form-control" id="admin-create-dob" name="dateOfBirth" type="date" /></div>
+            <div><label class="form-label" for="admin-create-dob">Date of birth (optional)</label><input class="form-control" id="admin-create-dob" name="dateOfBirth" type="date" max="@DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd")" /></div>
             <div class="admin-create-email-field"><label class="form-label" for="admin-create-email">Email address *</label><input class="form-control" id="admin-create-email" name="email" type="email" required maxlength="256" autocomplete="off" /><div class="invalid-feedback" id="admin-create-email-error"></div></div>
             <div class="admin-create-password-field"><label class="form-label" for="admin-create-password">Password *</label><input class="form-control" id="admin-create-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="admin-password-hint" /><div class="field-hint" id="admin-password-hint">Use at least 8 characters.</div><div class="invalid-feedback" id="admin-create-password-error"></div></div>
             <div class="form-actions"><button class="btn btn-quiet" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" type="submit" id="admin-create-submit">Create user</button></div>

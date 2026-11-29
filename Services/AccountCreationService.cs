@@ -18,6 +18,9 @@ public sealed class AccountCreationService(RepairConnectDbContext context, IPass
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, validateAllProperties: true))
             return ServiceResult<ApplicationUser>.Failure(errors[0].ErrorMessage ?? "Check the account details.");
 
+        if (request.DateOfBirth.HasValue && request.DateOfBirth.Value >= DateOnly.FromDateTime(DateTime.Today))
+            return ServiceResult<ApplicationUser>.Failure("Date of birth must be in the past.");
+
         var normalizedEmail = request.Email!.ToUpperInvariant();
         if (await EmailExistsAsync(normalizedEmail, cancellationToken)) return Duplicate();
         var user = new ApplicationUser

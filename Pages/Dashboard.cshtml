@@ -6,7 +6,7 @@
         <div id="session-error" class="info-strip mb-4" role="alert" hidden><div><p id="session-error-text"></p><button class="text-button" type="button" id="session-retry">Try again</button></div></div>
         @if (isAdmin)
         {
-            <partial name="_AdminWorkspace" />
+            <partial name="_AdminWorkspace" model="Model" />
         }
         else
         {
@@ -14,6 +14,24 @@
                 <h1>My workspace</h1>
                 <span data-greeting-name>@User.Identity?.Name</span>
             </header>
+            @if (Model.Notifications.Any())
+            {
+                <div class="notifications-section mb-4" aria-label="Notifications">
+                    @foreach (var note in Model.Notifications)
+                    {
+                        <div class="alert @(note.IsRead ? "alert-secondary bg-light" : "alert-info") d-flex justify-content-between align-items-center mb-2" role="status">
+                            <div>
+                                <strong>@note.Title</strong>: @note.Message
+                                @if (!string.IsNullOrEmpty(note.Link))
+                                {
+                                    <a href="@note.Link" class="ms-2 fw-semibold">View</a>
+                                }
+                            </div>
+                            <small class="text-muted text-nowrap ms-2">@note.CreatedAt.ToLocalTime().ToString("MMM dd, HH:mm")</small>
+                        </div>
+                    }
+                </div>
+            }
             @if (int.TryParse(Request.Query["submitted"], out var submitted) && Model.Mine.Any(r => r.Id == submitted && r.Status == RepairConnect.Models.Enums.RepairRequestStatus.Open))
             {
                 <div class="info-strip mb-4" role="status">Your request is open. <a href="#request-@submitted">View my request</a></div>

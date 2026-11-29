@@ -11,10 +11,12 @@ namespace RepairConnect.Services;
 public class AdminTechnicianService : IAdminTechnicianService
 {
     private readonly RepairConnectDbContext _context;
+    private readonly INotificationService _notificationService;
 
-    public AdminTechnicianService(RepairConnectDbContext context)
+    public AdminTechnicianService(RepairConnectDbContext context, INotificationService? notificationService = null)
     {
         _context = context;
+        _notificationService = notificationService ?? new NotificationService(context, Microsoft.Extensions.Logging.Abstractions.NullLogger<NotificationService>.Instance);
     }
 
     public async Task<ServiceResult<PaginatedList<TechnicianReviewRowVm>>> GetTechniciansAsync(
@@ -165,8 +167,25 @@ public class AdminTechnicianService : IAdminTechnicianService
         profile.ReviewedAt = DateTime.UtcNow;
         profile.RejectionReason = null;
 
+        var adminNotifications = await _context.Notifications
+            .Where(n => !n.IsRead && (n.Link != null && n.Link.Contains($"userId={userId}") ||
+                        (n.Title == "New Technician Application" && n.Message.Contains(profile.User.DisplayName))))
+            .ToListAsync(cancellationToken);
+        foreach (var notif in adminNotifications)
+        {
+            notif.IsRead = true;
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        await _notificationService.CreateNotificationAsync(
+            userId,
+            "Technician Application Approved",
+            "Congratulations! Your technician application has been approved. You can now access the Repair Board to accept jobs.",
+            "/Dashboard?panel=board",
+            cancellationToken);
+
         return ServiceResult.Success();
     }
 
@@ -202,8 +221,25 @@ public class AdminTechnicianService : IAdminTechnicianService
         profile.ReviewedByUserId = currentAdminId;
         profile.ReviewedAt = DateTime.UtcNow;
 
+        var adminNotifications = await _context.Notifications
+            .Where(n => !n.IsRead && (n.Link != null && n.Link.Contains($"userId={userId}") ||
+                        (n.Title == "New Technician Application" && n.Message.Contains(profile.User.DisplayName))))
+            .ToListAsync(cancellationToken);
+        foreach (var notif in adminNotifications)
+        {
+            notif.IsRead = true;
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        await _notificationService.CreateNotificationAsync(
+            userId,
+            "Technician Application Update",
+            $"Your technician application was not approved. Reason: {reason.Trim()}",
+            "/Dashboard?panel=technician",
+            cancellationToken);
+
         return ServiceResult.Success();
     }
 }
