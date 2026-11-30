@@ -75,6 +75,34 @@ public sealed class RepairWorkflowTests
             .OrderBy(r => r.CategoryId).Select(r => r.CategoryId).ToArrayAsync());
     }
 
+    [Fact]
+    public async Task RepairRequest_RejectsPastPreferredDate()
+    {
+        using var factory = new ApiTestFactory();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
+        var category = new ServiceCategory { Name = "Roofing", IsActive = true };
+        db.ServiceCategories.Add(category);
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        await Login(client, "client");
+
+        var pastDate = DateOnly.FromDateTime(DateTime.Today.AddDays(-1));
+        var badRes = await client.PostAsJsonAsync("/api/repair-requests", new {
+            categoryId = category.Id, title = "Roof leak", description = "Leak in roof",
+            serviceLocation = "Kigali", urgency = "High", preferredDate = pastDate.ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badRes.StatusCode);
+
+        var futureDate = DateOnly.FromDateTime(DateTime.Today.AddDays(2));
+        var goodRes = await client.PostAsJsonAsync("/api/repair-requests", new {
+            categoryId = category.Id, title = "Roof leak", description = "Leak in roof",
+            serviceLocation = "Kigali", urgency = "High", preferredDate = futureDate.ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.Created, goodRes.StatusCode);
+    }
+
     private static async Task Login(HttpClient client, string name)
     {
         async Task SetToken()

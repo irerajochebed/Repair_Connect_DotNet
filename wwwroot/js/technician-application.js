@@ -7,7 +7,7 @@
   const form = $("#technician-application-form");
   const state = { user: null, profile: null, serial: 0, busy: false, bound: false, categories: [] };
   const api = () => window.RepairApi;
-  const fields = { specialization: "specialization", categoryid: "category", categoryids: "category", yearsofexperience: "experience", bio: "bio", address: "address", document: "document" };
+  const fields = { specialization: "specialization", categoryid: "category", categoryids: "category", yearsofexperience: "experience", bio: "bio", address: "address", document: "document", dateofbirth: "dob" };
   const hints = { category: "application-category-hint" };
   const node = (tag, text) => { const element = document.createElement(tag); if (text !== undefined) element.textContent = String(text); return element; };
   const statusName = value => typeof value === "number" ? ["Pending", "Approved", "Rejected"][value] || "Unknown" : String(value || "Unknown");
@@ -177,6 +177,8 @@
       }
       payload.append(field, value);
     }
+    const dob = $("#application-dob")?.value;
+    if (dob) payload.append("dateOfBirth", dob);
     if (file) payload.append("document", file);
     const serial = state.serial; setBusy(true);
     try {

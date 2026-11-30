@@ -32,7 +32,7 @@
             <label>Service location<input class="form-control" name="serviceLocation" value="@Request.Query["location"]" required maxlength="300" /></label>
             <div class="repair-pair">
                 <label>Urgency<select class="form-select" name="urgency"><option>Low</option><option selected>Medium</option><option>High</option></select></label>
-                <label>Preferred date (optional)<input class="form-control" type="date" name="preferredDate" /></label>
+                <label>Preferred date (optional)<input class="form-control" type="date" name="preferredDate" min="@DateTime.Today.ToString("yyyy-MM-dd")" /></label>
             </div>
             <p class="text-danger mb-0" role="alert" hidden></p>
             <button class="btn btn-primary" type="submit">@(User.Identity?.IsAuthenticated == true ? "Submit repair request" : "Sign in to submit")</button>

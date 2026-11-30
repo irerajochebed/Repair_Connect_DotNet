@@ -12,7 +12,8 @@ namespace RepairConnect.Services;
 public sealed class TechnicianApplicationService(
     RepairConnectDbContext context,
     ITechnicianDocumentStorage storage,
-    ILogger<TechnicianApplicationService> logger) : ITechnicianApplicationService
+    ILogger<TechnicianApplicationService> logger,
+    INotificationService notificationService) : ITechnicianApplicationService
 {
     public async Task<ServiceResult<TechnicianApplicationVm>> GetAsync(int userId, CancellationToken cancellationToken = default)
     {
@@ -31,6 +32,17 @@ public sealed class TechnicianApplicationService(
         var user = await context.Users.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
         if (user == null || user.Status != UserStatus.Active || (user.Roles & UserRoles.Client) == 0)
             return ServiceResult<TechnicianApplicationSubmission>.Failure("A signed-in client account is required.", ServiceErrorType.Forbidden);
+
+        var dob = request.DateOfBirth ?? user.DateOfBirth;
+        if (dob.HasValue)
+        {
+            var minAgeDob = DateOnly.FromDateTime(DateTime.Today.AddYears(-18));
+            if (dob.Value > minAgeDob)
+                return ServiceResult<TechnicianApplicationSubmission>.Failure("You must be at least 18 years old to apply as a technician.");
+
+            if (request.DateOfBirth.HasValue)
+                user.DateOfBirth = request.DateOfBirth.Value;
+        }
 
         var profile = await Profiles().SingleOrDefaultAsync(profile => profile.UserId == userId, cancellationToken);
         if (profile?.Status == VerificationStatus.Pending)
@@ -94,6 +106,12 @@ public sealed class TechnicianApplicationService(
 
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            await notificationService.NotifyAdminsAsync(
+                "New Technician Application",
+                $"{user.DisplayName} has applied to become a technician and is awaiting review.",
+                $"/Dashboard?panel=technicians&userId={user.Id}",
+                cancellationToken);
         }
         catch
         {

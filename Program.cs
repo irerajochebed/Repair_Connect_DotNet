@@ -102,6 +102,7 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 builder.Services.AddScoped<IAdminTechnicianService, AdminTechnicianService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddScoped<IAccountCreationService, AccountCreationService>();
 builder.Services.AddScoped<ITechnicianApplicationService, TechnicianApplicationService>();

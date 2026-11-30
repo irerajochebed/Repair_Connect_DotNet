@@ -207,5 +207,22 @@ public sealed class RegistrationTests : IDisposable
         AssertSafeAccount(await admin.GetFromJsonAsync<JsonElement>("/api/auth/me"), "admin@tests.invalid", "Admin");
     }
 
+    [Fact]
+    public async Task Registration_RejectsDateOfBirthTodayOrInFuture()
+    {
+        using var client = NewClient();
+        await TokenAsync(client);
+
+        var todayReq = Request("dob-today@tests.invalid");
+        todayReq["dateOfBirth"] = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
+        var resToday = await client.PostAsJsonAsync("/api/auth/register", todayReq);
+        Assert.Equal(HttpStatusCode.BadRequest, resToday.StatusCode);
+
+        var futureReq = Request("dob-future@tests.invalid");
+        futureReq["dateOfBirth"] = DateOnly.FromDateTime(DateTime.Today.AddDays(1)).ToString("yyyy-MM-dd");
+        var resFuture = await client.PostAsJsonAsync("/api/auth/register", futureReq);
+        Assert.Equal(HttpStatusCode.BadRequest, resFuture.StatusCode);
+    }
+
     public void Dispose() => _factory.Dispose();
 }

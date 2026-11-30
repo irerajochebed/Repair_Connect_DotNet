@@ -539,6 +539,9 @@
       state.reviewBusy = false;
       bootstrap.Modal.getInstance($("#admin-review-modal"))?.hide();
       toast(technician.pendingCategories?.length ? "Category review saved." : approve ? "Technician approved." : "Application rejected.");
+      document.querySelectorAll(`[data-applicant-user-id="${technician.userId}"]`).forEach(el => el.remove());
+      const container = document.querySelector("#admin-notifications-container");
+      if (container && !container.querySelectorAll(".alert").length) container.remove();
       await Promise.all([loadTechnicians(), loadMetrics()]);
     } catch (error) { showError("#admin-review-error", error); }
     finally {
@@ -599,6 +602,25 @@
     for (const [id, busy] of [["#admin-create-modal", () => state.createBusy], ["#admin-user-modal", () => state.userBusy], ["#admin-review-modal", () => state.reviewBusy], ["#admin-category-modal", () => state.categoryBusy], ["#admin-category-delete-modal", () => state.categoryDeleteBusy]]) {
       $(id).addEventListener("hide.bs.modal", event => { if (busy()) event.preventDefault(); });
     }
+    $("#admin-dashboard-panel")?.addEventListener("click", event => {
+      const reviewBtn = event.target.closest("[data-admin-open-review]");
+      if (reviewBtn) {
+        event.preventDefault();
+        const userId = Number(reviewBtn.dataset.adminOpenReview);
+        if (userId) {
+          const tabBtn = $("#admin-technicians-tab");
+          if (tabBtn) bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+          openReview(userId);
+        }
+        return;
+      }
+      const navLink = event.target.closest("[data-admin-nav-link]");
+      if (navLink) {
+        event.preventDefault();
+        const tabBtn = $("#admin-technicians-tab");
+        if (tabBtn) bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+      }
+    });
   }
   window.RepairAdmin = Object.freeze({
     async init(user) {

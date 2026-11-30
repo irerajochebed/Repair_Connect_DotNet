@@ -355,5 +355,80 @@ public sealed class TechnicianApplicationTests : IDisposable
         Assert.Equal("Client", (await owner.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("roles").GetString());
     }
 
+    [Fact]
+    public async Task TechnicianApplication_RejectsUnder18()
+    {
+        var categoryId = await CategoryAsync("Age Verification Category");
+        using var client = NewClient();
+        await LoginAsync(client, "client@tests.invalid");
+
+        // Under 18 (e.g. 17 years old) should fail
+        using (var under18App = Application(categoryId, new() { ["dateOfBirth"] = DateTime.Today.AddYears(-17).ToString("yyyy-MM-dd") }))
+        {
+            var res = await client.PostAsync("/api/technician-application", under18App);
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+            var err = await res.Content.ReadAsStringAsync();
+            Assert.Contains("18 years old", err);
+        }
+
+        // 18+ years old should succeed
+        using (var validApp = Application(categoryId, new() { ["dateOfBirth"] = DateTime.Today.AddYears(-20).ToString("yyyy-MM-dd") }))
+        {
+            var res = await client.PostAsync("/api/technician-application", validApp);
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task TechnicianApplication_NotifiesAdmin_AndApprovalNotifiesTechnician()
+    {
+        var categoryId = await CategoryAsync("Notification Category");
+        using var client = NewClient();
+        await LoginAsync(client, "client@tests.invalid");
+
+        // Submit application
+        using (var app = Application(categoryId))
+        {
+            var res = await client.PostAsync("/api/technician-application", app);
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        }
+
+        // Verify admin received notification
+        using var admin = NewClient();
+        await LoginAsync(admin, "admin@tests.invalid");
+        var adminNotesRes = await admin.GetAsync("/api/notifications");
+        Assert.Equal(HttpStatusCode.OK, adminNotesRes.StatusCode);
+        var adminNotes = await adminNotesRes.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(adminNotes);
+        Assert.Contains(adminNotes, n => n.GetProperty("title").GetString() == "New Technician Application");
+
+        // Admin approves the technician
+        var clientMe = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");
+        var clientId = clientMe.GetProperty("id").GetInt32();
+        var approveRes = await admin.PutAsync($"/api/admin/technicians/{clientId}/approve", null);
+        Assert.Equal(HttpStatusCode.NoContent, approveRes.StatusCode);
+
+        // When technician logs in again, they see the notification
+        await LoginAsync(client, "client@tests.invalid");
+
+        var techNotesRes = await client.GetAsync("/api/notifications");
+        Assert.Equal(HttpStatusCode.OK, techNotesRes.StatusCode);
+        var techNotes = await techNotesRes.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(techNotes);
+        var approvalNote = techNotes.FirstOrDefault(n => n.GetProperty("title").GetString() == "Technician Application Approved");
+        Assert.True(approvalNote.ValueKind != JsonValueKind.Undefined);
+        Assert.False(approvalNote.GetProperty("isRead").GetBoolean());
+
+        // Mark notification as read
+        var noteId = approvalNote.GetProperty("id").GetInt32();
+        var markRes = await client.PutAsync($"/api/notifications/{noteId}/read", null);
+        Assert.Equal(HttpStatusCode.NoContent, markRes.StatusCode);
+
+        // Verify it is now read
+        var techNotesAfter = await (await client.GetAsync("/api/notifications")).Content.ReadFromJsonAsync<List<JsonElement>>();
+        var updatedNote = techNotesAfter!.First(n => n.GetProperty("id").GetInt32() == noteId);
+        Assert.True(updatedNote.GetProperty("isRead").GetBoolean());
+    }
+
     public void Dispose() => _factory.Dispose();
 }
