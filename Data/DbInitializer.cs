@@ -28,8 +28,7 @@ public static class DbInitializer
             return;
         }
 
-        var normalizedEmail = email.ToUpperInvariant();
-        if (await context.Users.AnyAsync(user => user.NormalizedEmail == normalizedEmail))
+        if (await context.Users.AnyAsync(user => user.Email == email))
         {
             return;
         }
@@ -45,7 +44,6 @@ public static class DbInitializer
         var admin = new ApplicationUser
         {
             Email = email,
-            NormalizedEmail = normalizedEmail,
             DisplayName = displayName,
             Roles = UserRoles.Admin,
             Status = UserStatus.Active,

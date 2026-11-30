@@ -12,7 +12,7 @@ namespace RepairConnect.Tests.IntegrationTests;
 public sealed class RepairWorkflowTests
 {
     [Fact]
-    public async Task ClientTracksTechniciansJobAndReviewsItOnce()
+    public async Task ClientTracksTechniciansJobThroughCompletion()
     {
         using var factory = new ApiTestFactory();
         using var scope = factory.Services.CreateScope();
@@ -50,11 +50,7 @@ public sealed class RepairWorkflowTests
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsync(path + "/start", null)).StatusCode);
         Assert.Contains("In progress", await owner.GetStringAsync("/Dashboard"));
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsync(path + "/complete", null)).StatusCode);
-        var review = new { rating = 5, comment = "Cooling again" };
-        Assert.Equal(HttpStatusCode.NotFound, (await worker.PostAsJsonAsync(path + "/review", review)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/review", review)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(path + "/review", review)).StatusCode);
-        Assert.Contains("Cooling again", await owner.GetStringAsync("/Dashboard"));
+        Assert.Contains("Completed", await owner.GetStringAsync("/Dashboard"));
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class RegistrationTests : IDisposable
     {
         using var scope = _factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>().Users.AsNoTracking()
-            .Include(user => user.TechnicianProfile).SingleAsync(user => user.NormalizedEmail == email.ToUpperInvariant());
+            .Include(user => user.TechnicianProfile).SingleAsync(user => user.Email == email);
     }
     private static void AssertSafeAccount(JsonElement account, string email, string role = "Client")
     {

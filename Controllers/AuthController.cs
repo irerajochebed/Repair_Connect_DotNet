@@ -83,8 +83,7 @@ public class AuthController : ApiControllerBase
             return ValidationProblem(ModelState);
         }
 
-        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
-        var user = await _userManager.FindByEmailAsync(normalizedEmail);
+        var user = await _userManager.FindByEmailAsync(request.Email.Trim());
 
         if (user == null || user.Status == UserStatus.Inactive)
         {

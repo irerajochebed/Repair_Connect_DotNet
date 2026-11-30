@@ -15,6 +15,4 @@ public sealed class Booking
     public DateTime? AssignedAt { get; set; }
     public DateTime? EndedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
-
-    public Review? Review { get; set; }
 }

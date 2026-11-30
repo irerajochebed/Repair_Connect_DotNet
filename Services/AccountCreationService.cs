@@ -18,16 +18,12 @@ public sealed class AccountCreationService(RepairConnectDbContext context, IPass
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, validateAllProperties: true))
             return ServiceResult<ApplicationUser>.Failure(errors[0].ErrorMessage ?? "Check the account details.");
 
-        if (request.DateOfBirth.HasValue && request.DateOfBirth.Value >= DateOnly.FromDateTime(DateTime.Today))
-            return ServiceResult<ApplicationUser>.Failure("Date of birth must be in the past.");
-
-        var normalizedEmail = request.Email!.ToUpperInvariant();
-        if (await EmailExistsAsync(normalizedEmail, cancellationToken)) return Duplicate();
+        var email = request.Email!;
+        if (await EmailExistsAsync(email, cancellationToken)) return Duplicate();
         var user = new ApplicationUser
         {
             DisplayName = request.DisplayName!,
-            Email = request.Email,
-            NormalizedEmail = normalizedEmail,
+            Email = email,
             DateOfBirth = request.DateOfBirth,
             PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber,
             Roles = UserRoles.Client,
@@ -45,14 +41,14 @@ public sealed class AccountCreationService(RepairConnectDbContext context, IPass
         {
             context.Entry(user).State = EntityState.Detached;
             // The database unique index settles duplicate-email races after the initial lookup.
-            if (await EmailExistsAsync(normalizedEmail, cancellationToken)) return Duplicate();
+            if (await EmailExistsAsync(email, cancellationToken)) return Duplicate();
             throw;
         }
         return ServiceResult<ApplicationUser>.Success(user);
     }
 
-    private Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken cancellationToken) =>
-        context.Users.AsNoTracking().AnyAsync(user => user.NormalizedEmail == normalizedEmail, cancellationToken);
+    private Task<bool> EmailExistsAsync(string email, CancellationToken cancellationToken) =>
+        context.Users.AsNoTracking().AnyAsync(user => user.Email == email, cancellationToken);
 
     private static ServiceResult<ApplicationUser> Duplicate() => ServiceResult<ApplicationUser>.Failure(
         "A user with this email already exists.", ServiceErrorType.Conflict);

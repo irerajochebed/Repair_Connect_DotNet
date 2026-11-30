@@ -11,6 +11,7 @@ public class TechnicianDocumentConfiguration : IEntityTypeConfiguration<Technici
         builder.ToTable("TechnicianDocuments");
 
         builder.HasKey(td => td.Id);
+        builder.Property(td => td.TechnicianUserId).HasColumnName("TechnicianId");
 
         builder.Property(td => td.Document)
             .HasMaxLength(512)

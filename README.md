@@ -1,6 +1,6 @@
 # RepairConnect
 
-RepairConnect is a group project for connecting clients who need repair services with technicians who can help. A client submits a repair request, a technician can accept and complete the booking, and the client can review the completed work.
+RepairConnect is a group project for connecting clients who need repair services with technicians who can help. A client submits a repair request, a technician can accept and complete the booking, and the client can track its progress.
 
 ## Contents
 
@@ -17,8 +17,8 @@ RepairConnect is a group project for connecting clients who need repair services
 | Area | Status |
 | --- | --- |
 | Web app | ASP.NET Core Razor Pages targeting .NET 10, with a Bootstrap 5 frontend across four main pages: Home, Find Help, Account, My Workspace |
-| Database schema | Eight C# models, a SQL Server database context, and the `InitialCreate` migration |
-| User features | Client sign-up and sign-in/logout, same-account technician applications with private supporting documents, administrator review and enum role grants, user status management, and full service-category management. Clients can submit repair requests, track assigned jobs, and review completed repairs. Approved technicians accept matching requests and update job progress. |
+| Database schema | Seven C# models, a SQL Server database context, and the `InitialCreate` migration |
+| User features | Client sign-up and sign-in/logout, same-account technician applications with private supporting documents, administrator review and enum role grants, user status management, and full service-category management. Clients can submit repair requests and track assigned jobs through completion. Approved technicians accept matching requests and update job progress. |
 | Stored procedures | Planned for backend operations if the team adopts the stored-procedure approach |
 | Deployment | This README describes the team workflow. The repository has no deployment pipeline yet. |
 
@@ -64,7 +64,7 @@ The application reads `ConnectionStrings:RepairConnect` in [Program.cs](Program.
 dotnet ef database update -- --environment Development
 ```
 
-The arguments after `--` select the `Development` environment so the app loads the connection string from User Secrets. EF Core applies pending migrations to that database. On a fresh setup, it creates `RepairConnect` if your account has permission and then creates the eight application tables. If your account can update the schema but cannot create databases, ask a SQL Server administrator to create an empty `RepairConnect` database and grant the needed permissions.
+The arguments after `--` select the `Development` environment so the app loads the connection string from User Secrets. EF Core applies pending migrations to that database. On a fresh setup, it creates `RepairConnect` if your account has permission and then creates the seven application tables. If your account can update the schema but cannot create databases, ask a SQL Server administrator to create an empty `RepairConnect` database and grant the needed permissions.
 
 Rider’s Database panel and SSMS are optional for this step. The command sends the SQL to SQL Server.
 
@@ -77,7 +77,7 @@ dotnet run --launch-profile http
 
 Open [http://localhost:5202](http://localhost:5202). If the port differs on your machine, use the URL printed by `dotnet run`. Stop the app with **Ctrl+C**.
 
-To verify the schema, refresh your connection in Rider or SSMS. Expand **RepairConnect → Tables** and look for the eight tables below plus `__EFMigrationsHistory`, which records the migrations that have already run. The homepage loads service categories from SQL Server and shows an unavailable state if that connection fails; authentication and administration also require the database.
+To verify the schema, refresh your connection in Rider or SSMS. Expand **RepairConnect → Tables** and look for the seven tables below plus `__EFMigrationsHistory`, which records the migrations that have already run. The homepage loads service categories from SQL Server and shows an unavailable state if that connection fails; authentication and administration also require the database.
 
 ## Rider, Visual Studio, and SSMS
 
@@ -111,18 +111,17 @@ A teammate who receives the SQL file can run it in SSMS without the EF command-l
 
 | Table | Purpose and key links |
 | --- | --- |
-| `Users` | Identity-backed `ApplicationUser` accounts with a unique normalized email and a role flags field |
+| `Users` | Identity-backed `ApplicationUser` accounts with a unique case-insensitive email and a role flags field |
 | `TechnicianProfiles` | Technician details and verification. `UserId` is both the primary key and a reference to `Users.Id`. The reviewer is an optional user reference. |
-| `TechnicianDocuments` | Uploaded CV or certificate references linked to a profile by `TechnicianUserId` |
+| `TechnicianDocuments` | Uploaded CV or certificate references linked to a profile by `TechnicianId` |
 | `ServiceCategories` | Repair service categories, with unique names |
-| `TechnicianCategories` | Technician-to-category links, keyed by `TechnicianUserId` and `CategoryId` together |
-| `RepairRequests` | The client’s repair issue, linked by `ClientUserId` and `CategoryId` |
-| `Bookings` | Technician selections linked to a request by `RepairRequestId` and to a profile by `TechnicianUserId` |
-| `Reviews` | One review per booking, with a rating from 1 to 5 |
+| `TechnicianCategories` | Technician-to-category links, keyed by `TechnicianId` and `CategoryId` together |
+| `RepairRequests` | The client’s repair issue, linked by `ClientId` and `CategoryId` |
+| `Bookings` | Technician selections linked to a request by `RepairRequestId` and to a profile by `TechnicianId` |
 
 One account can hold both the Client and Technician roles. Technicians’ IDs in the document, category, and booking tables reference `TechnicianProfiles.UserId`, which is their account ID. The database enforces at most one active booking per request through a unique index covering the `Pending`, `Accepted`, and `InProgress` statuses.
 
-When the booking and review features are built, the backend must reject bookings where the technician is the client who submitted the request. It must also check that only the request owner can review a completed booking. These checks require the records and the signed-in user.
+Technicians can accept repair requests submitted by other clients.
 
 ### Where to work in the project
 
