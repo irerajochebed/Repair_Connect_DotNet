@@ -16,6 +16,7 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
         });
 
         builder.HasKey(b => b.Id);
+        builder.Property(b => b.TechnicianUserId).HasColumnName("TechnicianId");
 
         builder.Property(b => b.Status)
             .HasConversion<string>()

@@ -65,15 +65,6 @@ else
             @if (booking != null)
             {
                 <p>Technician: <strong>@booking.Technician.User.DisplayName</strong>@if (booking.ScheduledDate.HasValue) { <span> · Scheduled @booking.ScheduledDate.Value.ToString("dd MMM yyyy")</span> }</p>
-                @if (booking.Review != null) { <p>Your rating: @booking.Review.Rating/5 · @booking.Review.Comment</p> }
-                else if (booking.Status == BookingStatus.Completed)
-                {
-                    <form data-repair-action="/api/repair-requests/@item.Id/review">
-                        <label>Rating<select class="form-select" name="rating" required><option value="">Choose a rating</option>@for (var n = 1; n <= 5; n++) { <option value="@n">@n / 5</option> }</select></label>
-                        <label>Comment (optional)<textarea class="form-control" name="comment" maxlength="2000"></textarea></label>
-                        <button class="btn btn-outline-primary">Send review</button>
-                    </form>
-                }
             }
             else if (item.Status == RepairRequestStatus.Open) { <p>Waiting for a technician to accept.</p> }
         </article>

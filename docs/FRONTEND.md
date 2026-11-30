@@ -35,7 +35,7 @@ The homepage service dropdown and tiles display the exact saved names of active 
 
 ## Unfinished domain features
 
-General profile editing, password recovery, and a public technician directory are pending. My Workspace tracks submitted requests, technician assignments, scheduled dates, job progress, and reviews.
+General profile editing, password recovery, and a public technician directory are pending. My Workspace tracks submitted requests, technician assignments, scheduled dates, and job progress.
 
 Technician documents are stored outside the public web folder and downloaded through an authenticated owner-or-administrator endpoint. They are not committed to Git.
 

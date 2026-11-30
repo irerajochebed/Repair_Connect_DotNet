@@ -90,7 +90,6 @@
 
   document.querySelectorAll("[data-repair-action]").forEach(actionForm => {
     onSubmit(actionForm, async data => {
-      if ("rating" in data) data.rating = Number(data.rating);
       if ("scheduledDate" in data) data.scheduledDate ||= null;
       await RepairApi.post(actionForm.dataset.repairAction, data);
       if (actionForm.hasAttribute("data-after-accept")) location.assign("/Dashboard?panel=jobs");

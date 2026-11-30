@@ -10,6 +10,7 @@ public sealed class SqliteTestDbContext(DbContextOptions<RepairConnectDbContext>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<RepairConnect.Models.ApplicationUser>().Property(u => u.Email).UseCollation("NOCASE");
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {
             foreach (var constraint in entity.GetCheckConstraints().Select(check => (check.Name, check.Sql)).ToArray())

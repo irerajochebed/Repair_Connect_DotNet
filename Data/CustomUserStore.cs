@@ -63,12 +63,12 @@ public class CustomUserStore :
     public Task<ApplicationUser?> FindByNameAsync(string normalizedUserName, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return _context.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normalizedUserName, cancellationToken);
+        return FindByEmailAsync(normalizedUserName, cancellationToken);
     }
 
     public Task<string?> GetNormalizedUserNameAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
-        return Task.FromResult<string?>(user.NormalizedEmail);
+        return Task.FromResult(user.Email?.Normalize().ToUpperInvariant());
     }
 
     public Task<string> GetUserIdAsync(ApplicationUser user, CancellationToken cancellationToken)
@@ -83,7 +83,7 @@ public class CustomUserStore :
 
     public Task SetNormalizedUserNameAsync(ApplicationUser user, string? normalizedName, CancellationToken cancellationToken)
     {
-        user.NormalizedEmail = normalizedName ?? string.Empty;
+        // The normalized value is derived from Email.
         return Task.CompletedTask;
     }
 
@@ -133,17 +133,17 @@ public class CustomUserStore :
     public Task<ApplicationUser?> FindByEmailAsync(string normalizedEmail, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return _context.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
+        return _context.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
     }
 
     public Task<string?> GetNormalizedEmailAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
-        return Task.FromResult<string?>(user.NormalizedEmail);
+        return Task.FromResult(user.Email?.Normalize().ToUpperInvariant());
     }
 
     public Task SetNormalizedEmailAsync(ApplicationUser user, string? normalizedEmail, CancellationToken cancellationToken)
     {
-        user.NormalizedEmail = normalizedEmail ?? string.Empty;
+        // The normalized value is derived from Email.
         return Task.CompletedTask;
     }
 

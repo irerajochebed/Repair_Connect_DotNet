@@ -50,12 +50,8 @@ namespace RepairConnect.Data.Migrations
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<string>("NormalizedEmail")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
+                        .HasColumnType("nvarchar(256)")
+                        .UseCollation("Latin1_General_100_CI_AS_SC");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -80,7 +76,7 @@ namespace RepairConnect.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("NormalizedEmail")
+                    b.HasIndex("Email")
                         .IsUnique();
 
                     b.ToTable("Users", null, t =>
@@ -127,7 +123,8 @@ namespace RepairConnect.Data.Migrations
                         .HasDefaultValue("Pending");
 
                     b.Property<int>("TechnicianUserId")
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("TechnicianId");
 
                     b.HasKey("Id");
 
@@ -157,7 +154,8 @@ namespace RepairConnect.Data.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("ClientUserId")
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("ClientId");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -208,39 +206,6 @@ namespace RepairConnect.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("RepairConnect.Models.Review", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<int>("BookingId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Comment")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime2")
-                        .HasDefaultValueSql("SYSUTCDATETIME()");
-
-                    b.Property<byte>("Rating")
-                        .HasColumnType("tinyint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("BookingId")
-                        .IsUnique();
-
-                    b.ToTable("Reviews", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_Reviews_Rating", "[Rating] BETWEEN 1 AND 5");
-                        });
-                });
-
             modelBuilder.Entity("RepairConnect.Models.ServiceCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -273,7 +238,8 @@ namespace RepairConnect.Data.Migrations
             modelBuilder.Entity("RepairConnect.Models.TechnicianCategory", b =>
                 {
                     b.Property<int>("TechnicianUserId")
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("TechnicianId");
 
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
@@ -307,7 +273,8 @@ namespace RepairConnect.Data.Migrations
                         .HasColumnType("nvarchar(512)");
 
                     b.Property<int>("TechnicianUserId")
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("TechnicianId");
 
                     b.Property<DateTime>("UploadedAt")
                         .ValueGeneratedOnAdd()
@@ -424,17 +391,6 @@ namespace RepairConnect.Data.Migrations
                     b.Navigation("Client");
                 });
 
-            modelBuilder.Entity("RepairConnect.Models.Review", b =>
-                {
-                    b.HasOne("RepairConnect.Models.Booking", "Booking")
-                        .WithOne("Review")
-                        .HasForeignKey("RepairConnect.Models.Review", "BookingId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.Navigation("Booking");
-                });
-
             modelBuilder.Entity("RepairConnect.Models.TechnicianCategory", b =>
                 {
                     b.HasOne("RepairConnect.Models.ServiceCategory", "Category")
@@ -490,11 +446,6 @@ namespace RepairConnect.Data.Migrations
                     b.Navigation("ReviewedProfiles");
 
                     b.Navigation("TechnicianProfile");
-                });
-
-            modelBuilder.Entity("RepairConnect.Models.Booking", b =>
-                {
-                    b.Navigation("Review");
                 });
 
             modelBuilder.Entity("RepairConnect.Models.RepairRequest", b =>

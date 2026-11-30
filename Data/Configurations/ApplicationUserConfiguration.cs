@@ -19,14 +19,11 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
         builder.Property(u => u.Id).UseIdentityColumn();
 
         builder.Property(u => u.Email)
+            .UseCollation("Latin1_General_100_CI_AS_SC")
             .HasMaxLength(256)
             .IsRequired();
 
-        builder.Property(u => u.NormalizedEmail)
-            .HasMaxLength(256)
-            .IsRequired();
-
-        builder.HasIndex(u => u.NormalizedEmail)
+        builder.HasIndex(u => u.Email)
             .IsUnique();
 
         builder.Property(u => u.PasswordHash)
@@ -59,6 +56,7 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
         // Ignore unused IdentityUser properties so Users table strictly matches schema
         builder.Ignore(u => u.UserName);
         builder.Ignore(u => u.NormalizedUserName);
+        builder.Ignore(u => u.NormalizedEmail);
         builder.Ignore(u => u.EmailConfirmed);
         builder.Ignore(u => u.PhoneNumberConfirmed);
         builder.Ignore(u => u.TwoFactorEnabled);

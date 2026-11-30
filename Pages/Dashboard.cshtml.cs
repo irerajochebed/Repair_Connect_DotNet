@@ -53,7 +53,7 @@ public class DashboardModel(RepairConnectDbContext db) : PageModel
         {
             Mine = await db.RepairRequests.AsNoTracking().Where(r => r.ClientUserId == id)
                 .Include(r => r.Category).Include(r => r.Bookings).ThenInclude(b => b.Technician).ThenInclude(t => t.User)
-                .Include(r => r.Bookings).ThenInclude(b => b.Review).OrderByDescending(r => r.Id).ToListAsync(ct);
+                .OrderByDescending(r => r.Id).ToListAsync(ct);
         }
         return Page();
     }

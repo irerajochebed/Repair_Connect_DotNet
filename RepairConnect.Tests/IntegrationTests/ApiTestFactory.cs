@@ -58,7 +58,7 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
         {
             var user = new ApplicationUser
             {
-                Email = name + "@tests.invalid", NormalizedEmail = (name + "@tests.invalid").ToUpperInvariant(),
+                Email = name + "@tests.invalid",
                 DisplayName = name, Roles = role, Status = status, CreatedAt = DateTime.UtcNow
             };
             user.PasswordHash = hasher.HashPassword(user, TestPassword);

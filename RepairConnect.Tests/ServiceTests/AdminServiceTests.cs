@@ -44,7 +44,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Admin User",
             Email = "admin@test.local",
-            NormalizedEmail = "ADMIN@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Admin,
             Status = UserStatus.Active,
@@ -54,7 +53,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Tech User",
             Email = "tech@test.local",
-            NormalizedEmail = "TECH@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Technician,
             Status = UserStatus.Active,
@@ -96,7 +94,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Reviewer Admin",
             Email = "reviewer@test.local",
-            NormalizedEmail = "REVIEWER@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Admin,
             Status = UserStatus.Active,
@@ -106,7 +103,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Tech User",
             Email = "tech@test.local",
-            NormalizedEmail = "TECH@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Technician,
             Status = UserStatus.Active,
@@ -160,7 +156,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Admin User",
             Email = "admin@test.local",
-            NormalizedEmail = "ADMIN@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Admin,
             Status = UserStatus.Active,
@@ -170,7 +165,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Tech User",
             Email = "tech@test.local",
-            NormalizedEmail = "TECH@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Technician,
             Status = UserStatus.Active,
@@ -209,7 +203,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Sole Admin",
             Email = "soleadmin@test.local",
-            NormalizedEmail = "SOLEADMIN@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Admin,
             Status = UserStatus.Active,
@@ -245,7 +238,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Client A",
             Email = "client@test.local",
-            NormalizedEmail = "CLIENT@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Client,
             Status = UserStatus.Active,
@@ -255,7 +247,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Tech 1",
             Email = "tech1@test.local",
-            NormalizedEmail = "TECH1@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Technician,
             Status = UserStatus.Active,
@@ -265,7 +256,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Tech 2",
             Email = "tech2@test.local",
-            NormalizedEmail = "TECH2@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Technician,
             Status = UserStatus.Active,
@@ -275,7 +265,6 @@ public class AdminServiceTests : IDisposable
         {
             DisplayName = "Admin",
             Email = "admin@test.local",
-            NormalizedEmail = "ADMIN@TEST.LOCAL",
             PasswordHash = "hash",
             Roles = UserRoles.Admin,
             Status = UserStatus.Active,

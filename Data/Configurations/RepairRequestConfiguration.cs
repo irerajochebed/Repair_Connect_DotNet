@@ -18,6 +18,7 @@ public class RepairRequestConfiguration : IEntityTypeConfiguration<RepairRequest
         });
 
         builder.HasKey(rr => rr.Id);
+        builder.Property(rr => rr.ClientUserId).HasColumnName("ClientId");
 
         builder.Property(rr => rr.Title)
             .HasMaxLength(150)

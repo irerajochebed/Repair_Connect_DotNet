@@ -17,7 +17,6 @@ public class RepairConnectDbContext : DbContext
     public DbSet<TechnicianCategory> TechnicianCategories => Set<TechnicianCategory>();
     public DbSet<RepairRequest> RepairRequests => Set<RepairRequest>();
     public DbSet<Booking> Bookings => Set<Booking>();
-    public DbSet<Review> Reviews => Set<Review>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

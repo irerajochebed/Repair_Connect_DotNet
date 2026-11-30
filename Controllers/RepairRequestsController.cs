@@ -83,24 +83,4 @@ public sealed class RepairRequestsController(RepairConnectDbContext db) : ApiCon
         await transaction.CommitAsync(ct);
         return NoContent();
     }
-
-    public sealed record ReviewInput([Range(1, 5)] int Rating, [StringLength(2000)] string? Comment);
-
-    [HttpPost("{id:int}/review")]
-    public async Task<IActionResult> Review(int id, ReviewInput input, CancellationToken ct)
-    {
-        var userId = CurrentUserId;
-        var booking = await db.Bookings.SingleOrDefaultAsync(b => b.RepairRequestId == id &&
-            b.RepairRequest.ClientUserId == userId && b.Status == BookingStatus.Completed, ct);
-        if (booking == null) return NotFound();
-        db.Reviews.Add(new Review { BookingId = booking.Id, Rating = (byte)input.Rating, Comment = input.Comment?.Trim() });
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException) when (!ct.IsCancellationRequested)
-        {
-            if (await db.Reviews.AnyAsync(r => r.BookingId == booking.Id, ct))
-                return Conflict(new { detail = "You already reviewed this repair." });
-            throw;
-        }
-        return NoContent();
-    }
 }
