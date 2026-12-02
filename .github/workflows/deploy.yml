@@ -1,0 +1,107 @@
+name: Deploy development
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-development
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  COMPOSE_PATH: /var/deployments/repairconnect
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: vars
+        name: Set image names
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push images
+        run: |
+          docker build --target runtime -t $IMAGE:$TAG -t $IMAGE:latest .
+          docker build --target migrator -t $IMAGE-migrator:$TAG -t $IMAGE-migrator:latest .
+          docker push $IMAGE:$TAG
+          docker push $IMAGE:latest
+          docker push $IMAGE-migrator:$TAG
+          docker push $IMAGE-migrator:latest
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+    steps:
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+      - name: Log in to GHCR on the server
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_deploy $DEPLOY_USER@$DEPLOY_HOST \
+            "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
+
+      - name: Pull images
+        run: |
+          ssh -i ~/.ssh/id_deploy $DEPLOY_USER@$DEPLOY_HOST "
+            cd $COMPOSE_PATH &&
+            export TAG=$TAG &&
+            docker compose --profile migrate pull repairconnect repairconnect-migrator
+          "
+
+      - name: Apply database migrations
+        run: |
+          ssh -i ~/.ssh/id_deploy $DEPLOY_USER@$DEPLOY_HOST "
+            cd $COMPOSE_PATH &&
+            export TAG=$TAG &&
+            docker compose --profile migrate run --rm repairconnect-migrator
+          "
+
+      - name: Deploy container
+        run: |
+          ssh -i ~/.ssh/id_deploy $DEPLOY_USER@$DEPLOY_HOST "
+            cd $COMPOSE_PATH &&
+            export TAG=$TAG &&
+            docker compose up -d repairconnect &&
+            echo '--- Container Status ---' &&
+            docker ps --filter name=repairconnect &&
+            echo '--- Health Check ---' &&
+            sleep 10 &&
+            docker logs --tail 20 repairconnect
+          "
+
+      - name: Log out of GHCR on the server
+        if: always()
+        run: ssh -i ~/.ssh/id_deploy $DEPLOY_USER@$DEPLOY_HOST "docker logout ghcr.io" || true
