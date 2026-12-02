@@ -66,19 +66,42 @@ public class NotificationService : INotificationService
             .AsNoTracking()
             .Where(n => n.UserId == userId)
             .OrderByDescending(n => n.CreatedAt)
-            .Take(10)
+            .Take(50)
             .ToListAsync(cancellationToken);
     }
 
-    public async Task MarkAsReadAsync(int notificationId, int userId, CancellationToken cancellationToken = default)
+    public async Task<bool> MarkAsReadAsync(int notificationId, int userId, CancellationToken cancellationToken = default)
     {
         var notification = await _context.Notifications
             .FirstOrDefaultAsync(n => n.Id == notificationId && n.UserId == userId, cancellationToken);
 
-        if (notification != null && !notification.IsRead)
+        if (notification == null)
+        {
+            return false;
+        }
+
+        if (!notification.IsRead)
         {
             notification.IsRead = true;
             await _context.SaveChangesAsync(cancellationToken);
         }
+
+        return true;
+    }
+
+    public async Task MarkAllAsReadAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        await _context.Notifications
+            .Where(n => n.UserId == userId && !n.IsRead)
+            .ExecuteUpdateAsync(set => set.SetProperty(n => n.IsRead, true), cancellationToken);
+    }
+
+    public async Task<bool> DeleteNotificationAsync(int notificationId, int userId, CancellationToken cancellationToken = default)
+    {
+        var deleted = await _context.Notifications
+            .Where(n => n.Id == notificationId && n.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        return deleted > 0;
     }
 }

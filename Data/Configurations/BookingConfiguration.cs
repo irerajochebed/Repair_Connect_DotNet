@@ -27,6 +27,7 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
         builder.Property(b => b.AssignedAt);
         builder.Property(b => b.EndedAt);
         builder.Property(b => b.CompletedAt);
+        builder.Property(b => b.ResponseNote).HasMaxLength(1000);
 
         builder.Property(b => b.CreatedAt)
             .HasDefaultValueSql("SYSUTCDATETIME()");

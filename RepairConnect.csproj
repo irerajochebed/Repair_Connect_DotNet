@@ -21,6 +21,10 @@
     <Content Remove="RepairConnect.Tests\**" />
     <EmbeddedResource Remove="RepairConnect.Tests\**" />
     <None Remove="RepairConnect.Tests\**" />
+    <Compile Remove="frontend\**" />
+    <Content Remove="frontend\**" />
+    <EmbeddedResource Remove="frontend\**" />
+    <None Remove="frontend\**" />
   </ItemGroup>
 
 </Project>

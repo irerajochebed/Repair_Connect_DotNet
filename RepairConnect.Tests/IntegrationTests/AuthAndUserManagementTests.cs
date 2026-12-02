@@ -45,27 +45,19 @@ public sealed class AuthAndUserManagementTests : IDisposable
     }
 
     [Fact]
-    public async Task PublicHomepage_IsRoutable_AndHomeNavigationTargetsRoot()
+    public async Task PublicApiCatalog_IsRoutableWithoutLogin()
     {
         using var client = NewClient();
-        var response = await client.GetAsync("/");
+        var response = await client.GetAsync("/api/categories");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var html = await response.Content.ReadAsStringAsync();
-        Assert.Contains("id=\"home-title\"", html);
-        Assert.Matches("<a\\b(?=[^>]*\\bhref=\"/\")[^>]*>\\s*Home\\s*</a>", html);
     }
 
     [Fact]
-    public async Task AnonymousWorkspace_RedirectsToAccount_PreservingReturnUrl()
+    public async Task AnonymousProtectedApi_Returns401JsonInsteadOfHtmlRedirect()
     {
         using var client = NewClient();
-        const string requestedPath = "/Dashboard?tab=users";
-        var response = await client.GetAsync(requestedPath);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.NotNull(response.Headers.Location);
-        var destination = new Uri(client.BaseAddress!, response.Headers.Location);
-        Assert.Equal("/Account", destination.AbsolutePath);
-        Assert.Equal(requestedPath, QueryHelpers.ParseQuery(destination.Query)["returnUrl"].ToString());
+        var response = await client.GetAsync("/api/repair-requests/mine");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

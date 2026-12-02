@@ -112,6 +112,10 @@ namespace RepairConnect.Data.Migrations
                     b.Property<int>("RepairRequestId")
                         .HasColumnType("int");
 
+                    b.Property<string>("ResponseNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<DateTime?>("ScheduledDate")
                         .HasColumnType("datetime2");
 
@@ -205,6 +209,10 @@ namespace RepairConnect.Data.Migrations
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ImagePath")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
 
                     b.Property<DateOnly?>("PreferredDate")
                         .HasColumnType("date");

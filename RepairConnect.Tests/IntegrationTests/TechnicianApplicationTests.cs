@@ -193,7 +193,7 @@ public sealed class TechnicianApplicationTests : IDisposable
         var approvedIdentity = await owner.GetFromJsonAsync<JsonElement>("/api/auth/me");
         Assert.Equal(userId, approvedIdentity.GetProperty("id").GetInt32());
         Assert.Equal("Client, Technician", approvedIdentity.GetProperty("roles").GetString());
-        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/Dashboard")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/repair-requests/board")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/admin/users")).StatusCode);
         var approved = await owner.GetFromJsonAsync<JsonElement>("/api/technician-application");
         Assert.Equal("Approved", approved.GetProperty("status").GetString());

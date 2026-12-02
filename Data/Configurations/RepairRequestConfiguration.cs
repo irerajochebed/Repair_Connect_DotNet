@@ -43,6 +43,9 @@ public class RepairRequestConfiguration : IEntityTypeConfiguration<RepairRequest
             .HasMaxLength(16)
             .HasDefaultValue(RepairRequestStatus.Open);
 
+        builder.Property(rr => rr.ImagePath)
+            .HasMaxLength(512);
+
         builder.Property(rr => rr.CreatedAt)
             .HasDefaultValueSql("SYSUTCDATETIME()");
 
