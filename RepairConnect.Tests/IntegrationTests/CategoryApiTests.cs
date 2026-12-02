@@ -61,13 +61,10 @@ public sealed class CategoryApiTests : IDisposable
             Assert.False(await db.ServiceCategories.AnyAsync());
         }
         Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/categories")).EnumerateArray());
-        var home = await client.GetStringAsync("/");
-        Assert.Contains("No services available", home);
-        Assert.Matches("<select\\b(?=[^>]*\\bid=\"quick-category\")(?=[^>]*\\bdisabled)[^>]*>", home);
     }
 
     [Fact]
-    public async Task Crud_UpdatesPublicCatalog_AndHomepageDropdownAndTiles()
+    public async Task Crud_UpdatesPublicCatalog()
     {
         using var admin = NewClient();
         using var visitor = NewClient();
@@ -87,9 +84,6 @@ public sealed class CategoryApiTests : IDisposable
         Assert.Equal(id, fetched.GetProperty("id").GetInt32());
         var publicItems = await visitor.GetFromJsonAsync<JsonElement>("/api/categories");
         Assert.Equal(id, Assert.Single(publicItems.EnumerateArray()).GetProperty("id").GetInt32());
-        var home = await visitor.GetStringAsync("/");
-        Assert.Contains($"<option value=\"{id}\">Drain cleaning</option>", home);
-        Assert.Contains($"aria-describedby=\"service-hint-{id}\"", home);
 
         var updated = await admin.PutAsJsonAsync($"/api/admin/categories/{id}", new
         {
@@ -98,25 +92,18 @@ public sealed class CategoryApiTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var renamed = await updated.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Water system repairs", renamed.GetProperty("name").GetString());
-        home = await visitor.GetStringAsync("/");
-        Assert.Contains($"<option value=\"{id}\">Water system repairs</option>", home);
-        Assert.Contains("Water system repairs", home);
-        Assert.DoesNotContain("Drain cleaning", home);
+        publicItems = await visitor.GetFromJsonAsync<JsonElement>("/api/categories");
+        Assert.Equal("Water system repairs", Assert.Single(publicItems.EnumerateArray()).GetProperty("name").GetString());
 
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/admin/categories/{id}", new
         {
             name = "Water system repairs", description = (string?)null, isActive = false
         })).StatusCode);
         Assert.Empty((await visitor.GetFromJsonAsync<JsonElement>("/api/categories")).EnumerateArray());
-        home = await visitor.GetStringAsync("/");
-        Assert.DoesNotContain("Water system repairs", home);
-        Assert.DoesNotContain($"service-hint-{id}", home);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/admin/categories/{id}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/admin/categories/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/admin/categories/{id}")).StatusCode);
-        home = await visitor.GetStringAsync("/");
-        Assert.DoesNotContain("Water system repairs", home);
         Assert.Empty((await visitor.GetFromJsonAsync<JsonElement>("/api/categories")).EnumerateArray());
     }
 

@@ -28,7 +28,31 @@ public sealed class NotificationsController(INotificationService notificationSer
             return Unauthorized();
         }
 
-        await notificationService.MarkAsReadAsync(id, CurrentUserId, cancellationToken);
+        var found = await notificationService.MarkAsReadAsync(id, CurrentUserId, cancellationToken);
+        return found ? NoContent() : NotFound();
+    }
+
+    [HttpPut("read-all")]
+    public async Task<IActionResult> MarkAllAsRead(CancellationToken cancellationToken)
+    {
+        if (CurrentUserId <= 0)
+        {
+            return Unauthorized();
+        }
+
+        await notificationService.MarkAllAsReadAsync(CurrentUserId, cancellationToken);
         return NoContent();
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
+    {
+        if (CurrentUserId <= 0)
+        {
+            return Unauthorized();
+        }
+
+        var deleted = await notificationService.DeleteNotificationAsync(id, CurrentUserId, cancellationToken);
+        return deleted ? NoContent() : NotFound();
     }
 }

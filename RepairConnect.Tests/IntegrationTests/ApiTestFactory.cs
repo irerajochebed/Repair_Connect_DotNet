@@ -20,6 +20,7 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
     public const string TestPassword = "Test-Only-Password-814";
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string _documentsRoot = Path.Combine(Path.GetTempPath(), "RepairConnect-test-documents", Guid.NewGuid().ToString("N"));
+    private readonly string _repairImagesRoot = Path.Combine(Path.GetTempPath(), "RepairConnect-test-images", Guid.NewGuid().ToString("N"));
 
     public string DocumentsRoot => _documentsRoot;
 
@@ -29,7 +30,11 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-            new Dictionary<string, string?> { ["TechnicianDocuments:StoragePath"] = _documentsRoot }));
+            new Dictionary<string, string?>
+            {
+                ["TechnicianDocuments:StoragePath"] = _documentsRoot,
+                ["RepairImages:StoragePath"] = _repairImagesRoot
+            }));
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<RepairConnectDbContext>();

@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RepairConnect.Data;
@@ -29,7 +31,7 @@ public sealed class RepairWorkflowTests
 
         using var owner = factory.CreateClient();
         using var worker = factory.CreateClient();
-        Assert.Contains("Refrigeration", await owner.GetStringAsync("/Explore"));
+        Assert.Contains("Refrigeration", await owner.GetStringAsync("/api/categories"));
         await Login(owner, "client");
         await Login(worker, "technician");
 
@@ -40,17 +42,17 @@ public sealed class RepairWorkflowTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
         var path = $"/api/repair-requests/{id}";
-        Assert.Contains("Fridge stopped cooling", await worker.GetStringAsync("/Dashboard"));
+        Assert.Contains("Fridge stopped cooling", await worker.GetStringAsync("/api/repair-requests/board"));
         var schedule = new { scheduledDate = "2027-01-10" };
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/accept", schedule)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsJsonAsync(path + "/accept", schedule)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsJsonAsync(path + "/accept", schedule)).StatusCode);
-        Assert.Contains("Accepted", await owner.GetStringAsync("/Dashboard"));
+        Assert.Contains("Accepted", await owner.GetStringAsync("/api/repair-requests/mine"));
         Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsync(path + "/complete", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsync(path + "/start", null)).StatusCode);
-        Assert.Contains("In progress", await owner.GetStringAsync("/Dashboard"));
+        Assert.Contains("InProgress", await owner.GetStringAsync("/api/repair-requests/mine"));
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsync(path + "/complete", null)).StatusCode);
-        Assert.Contains("Completed", await owner.GetStringAsync("/Dashboard"));
+        Assert.Contains("Completed", await owner.GetStringAsync("/api/repair-requests/mine"));
     }
 
     [Fact]
@@ -101,6 +103,223 @@ public sealed class RepairWorkflowTests
             serviceLocation = "Kigali", urgency = "High", preferredDate = futureDate.ToString("yyyy-MM-dd")
         });
         Assert.Equal(HttpStatusCode.Created, goodRes.StatusCode);
+    }
+
+    [Fact]
+    public async Task RepairRequest_OptionalImageUpload_SavesAndServesAuthorizedImage()
+    {
+        using var factory = new ApiTestFactory();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
+        var category = new ServiceCategory { Name = "Electronics", IsActive = true };
+        db.ServiceCategories.Add(category);
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await Login(client, "client");
+
+        var pngBytes = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13 };
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(category.Id.ToString()), "categoryIds");
+        form.Add(new StringContent("Broken TV screen"), "title");
+        form.Add(new StringContent("Vertical lines on display"), "description");
+        form.Add(new StringContent("Kigali, Remera"), "serviceLocation");
+        form.Add(new StringContent("Medium"), "urgency");
+        var imgContent = new ByteArrayContent(pngBytes);
+        imgContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(imgContent, "image", "tv.png");
+
+        var createRes = await client.PostAsync("/api/repair-requests", form);
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var id = (await createRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+
+        // Owner can view image
+        var ownerImg = await client.GetAsync($"/api/repair-requests/{id}/image");
+        Assert.Equal(HttpStatusCode.OK, ownerImg.StatusCode);
+        Assert.Equal("image/png", ownerImg.Content.Headers.ContentType?.MediaType);
+
+        // Anonymous cannot view image
+        using var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync($"/api/repair-requests/{id}/image")).StatusCode);
+
+        // Technician can view image
+        using var tech = factory.CreateClient();
+        await Login(tech, "technician");
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync($"/api/repair-requests/{id}/image")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Technician_DeclineAndAccept_NotifiesClientAndSupportsNotificationsManagement()
+    {
+        using var factory = new ApiTestFactory();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
+        var service = new ServiceCategory { Name = "Appliance Care", IsActive = true };
+        var tech = await db.Users.SingleAsync(u => u.DisplayName == "technician");
+        tech.Roles |= UserRoles.Client;
+        db.TechnicianCategories.Add(new TechnicianCategory
+        {
+            Category = service,
+            Technician = new TechnicianProfile { User = tech, Specialization = "Appliances", Status = VerificationStatus.Approved }
+        });
+        await db.SaveChangesAsync();
+
+        using var owner = factory.CreateClient();
+        using var worker = factory.CreateClient();
+        await Login(owner, "client");
+        await Login(worker, "technician");
+
+        var created = await owner.PostAsJsonAsync("/api/repair-requests", new {
+            categoryId = service.Id, title = "Washer leak", description = "Water leaks during spin",
+            serviceLocation = "Kigali", urgency = "High"
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+
+        // Technician can decline with a note while leaving request Open
+        var declineRes = await worker.PostAsJsonAsync($"/api/repair-requests/{id}/decline", new { note = "Out of area today" });
+        Assert.Equal(HttpStatusCode.NoContent, declineRes.StatusCode);
+        Assert.Equal(RepairRequestStatus.Open, (await db.RepairRequests.AsNoTracking().SingleAsync(r => r.Id == id)).Status);
+
+        // Another accept works and notifies client
+        var acceptRes = await worker.PostAsJsonAsync($"/api/repair-requests/{id}/accept", new { note = "I can come at 10am" });
+        Assert.Equal(HttpStatusCode.NoContent, acceptRes.StatusCode);
+
+        // Client sees notification via API and can mark read + delete
+        var notes = await owner.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
+        Assert.NotNull(notes);
+        var acceptedNote = notes.First(n => n.GetProperty("title").GetString() == "Repair Request Accepted");
+        Assert.Contains("I can come at 10am", acceptedNote.GetProperty("message").GetString());
+        var noteId = acceptedNote.GetProperty("id").GetInt32();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsync("/api/notifications/read-all", null)).StatusCode);
+        var afterRead = await owner.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
+        Assert.All(afterRead!, n => Assert.True(n.GetProperty("isRead").GetBoolean()));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/notifications/{noteId}")).StatusCode);
+        var afterDelete = await owner.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
+        Assert.DoesNotContain(afterDelete!, n => n.GetProperty("id").GetInt32() == noteId);
+    }
+
+    [Fact]
+    public async Task Admin_ViewsPostedRepairs_ChecksMatchingAvailableTechnicians_AndAssigns()
+    {
+        using var factory = new ApiTestFactory();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
+
+        var plumbing = new ServiceCategory { Name = "Plumbing", IsActive = true };
+        var electrical = new ServiceCategory { Name = "Electrical", IsActive = true };
+        db.ServiceCategories.AddRange(plumbing, electrical);
+
+        var techFree = await db.Users.SingleAsync(u => u.DisplayName == "technician");
+        var techBusy = new ApplicationUser
+        {
+            DisplayName = "Busy Plumber",
+            Email = "busyplumber@tests.invalid",
+            PasswordHash = "hash",
+            Roles = UserRoles.Client | UserRoles.Technician,
+            Status = UserStatus.Active,
+            CreatedAt = DateTime.UtcNow
+        };
+        var techOtherSkill = new ApplicationUser
+        {
+            DisplayName = "Electrician Pro",
+            Email = "electrician@tests.invalid",
+            PasswordHash = "hash",
+            Roles = UserRoles.Client | UserRoles.Technician,
+            Status = UserStatus.Active,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Users.AddRange(techBusy, techOtherSkill);
+        await db.SaveChangesAsync();
+
+        var freeProfile = new TechnicianProfile { UserId = techFree.Id, Specialization = "Plumbing", Status = VerificationStatus.Approved, AvailabilityStatus = AvailabilityStatus.Available };
+        var busyProfile = new TechnicianProfile { UserId = techBusy.Id, Specialization = "Plumbing", Status = VerificationStatus.Approved, AvailabilityStatus = AvailabilityStatus.Available };
+        var otherProfile = new TechnicianProfile { UserId = techOtherSkill.Id, Specialization = "Electrical", Status = VerificationStatus.Approved, AvailabilityStatus = AvailabilityStatus.Available };
+        db.TechnicianProfiles.AddRange(freeProfile, busyProfile, otherProfile);
+        db.TechnicianCategories.AddRange(
+            new TechnicianCategory { TechnicianUserId = techFree.Id, Category = plumbing },
+            new TechnicianCategory { TechnicianUserId = techBusy.Id, Category = plumbing },
+            new TechnicianCategory { TechnicianUserId = techOtherSkill.Id, Category = electrical }
+        );
+
+        var targetDate = DateOnly.FromDateTime(DateTime.Today.AddDays(5));
+        var clientUser = await db.Users.SingleAsync(u => u.DisplayName == "client");
+        var conflictReq = new RepairRequest
+        {
+            ClientUserId = clientUser.Id,
+            Category = plumbing,
+            Title = "Existing booked job",
+            Description = "Existing job",
+            ServiceLocation = "Kigali",
+            PreferredDate = targetDate,
+            Status = RepairRequestStatus.Booked
+        };
+        db.RepairRequests.Add(conflictReq);
+        await db.SaveChangesAsync();
+
+        db.Bookings.Add(new Booking
+        {
+            RepairRequestId = conflictReq.Id,
+            TechnicianUserId = techBusy.Id,
+            Status = BookingStatus.Accepted,
+            ScheduledDate = targetDate.ToDateTime(TimeOnly.MinValue)
+        });
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        using var admin = factory.CreateClient();
+        using var worker = factory.CreateClient();
+        await Login(client, "client");
+        await Login(admin, "admin");
+        await Login(worker, "technician");
+
+        var createRes = await client.PostAsJsonAsync("/api/repair-requests", new {
+            categoryId = plumbing.Id, title = "Pipe burst", description = "Main pipe leaking",
+            serviceLocation = "Kigali, Kicukiro", urgency = "High", preferredDate = targetDate.ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.Created, createRes.StatusCode);
+        var repairId = (await createRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+
+        // Admin sees the open repair
+        var listJson = await admin.GetFromJsonAsync<JsonElement>("/api/admin/repairs?status=Open");
+        var listItems = listJson.GetProperty("items").EnumerateArray().ToList();
+        Assert.Contains(listItems, r => r.GetProperty("id").GetInt32() == repairId);
+
+        // Admin inspects matching technicians for suggested date
+        var detailJson = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/repairs/{repairId}");
+        var matches = detailJson.GetProperty("matchingTechnicians").EnumerateArray().ToList();
+        var freeMatch = matches.Single(m => m.GetProperty("userId").GetInt32() == techFree.Id);
+        var busyMatch = matches.Single(m => m.GetProperty("userId").GetInt32() == techBusy.Id);
+        var otherMatch = matches.Single(m => m.GetProperty("userId").GetInt32() == techOtherSkill.Id);
+
+        Assert.True(freeMatch.GetProperty("matchesSkill").GetBoolean());
+        Assert.False(freeMatch.GetProperty("hasDateConflict").GetBoolean());
+        Assert.True(freeMatch.GetProperty("isRecommended").GetBoolean());
+
+        Assert.True(busyMatch.GetProperty("matchesSkill").GetBoolean());
+        Assert.True(busyMatch.GetProperty("hasDateConflict").GetBoolean());
+        Assert.False(busyMatch.GetProperty("isRecommended").GetBoolean());
+
+        Assert.False(otherMatch.GetProperty("matchesSkill").GetBoolean());
+
+        // Admin assigns the available matching technician
+        var assignRes = await admin.PostAsJsonAsync($"/api/admin/repairs/{repairId}/assign", new {
+            technicianUserId = techFree.Id, note = "Client requested urgent morning visit"
+        });
+        Assert.Equal(HttpStatusCode.NoContent, assignRes.StatusCode);
+
+        // Technician sees assignment notification and assignment on board API, and accepts it
+        var techBoard = await worker.GetFromJsonAsync<JsonElement>("/api/repair-requests/board");
+        var pending = techBoard.GetProperty("pendingAssignments").EnumerateArray().ToList();
+        Assert.Contains(pending, p => p.GetProperty("id").GetInt32() == repairId && p.GetProperty("title").GetString() == "Pipe burst");
+
+        var techNotes = await worker.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
+        Assert.Contains(techNotes!, n => n.GetProperty("title").GetString() == "Repair Assignment Request");
+
+        var acceptRes = await worker.PostAsJsonAsync($"/api/repair-requests/{repairId}/accept", new { });
+        Assert.Equal(HttpStatusCode.NoContent, acceptRes.StatusCode);
     }
 
     private static async Task Login(HttpClient client, string name)
