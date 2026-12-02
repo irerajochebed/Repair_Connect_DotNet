@@ -1,0 +1,53 @@
+name: Deploy development
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-development
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: repairconnect
+  COMPOSE_PATH: /var/deployments/repairconnect
+  DEPLOY_PATH: /var/deployments/repairconnect/backend
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/development'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          TAG=${GITHUB_SHA::7}
+          docker build --target runtime -t $IMAGE:$TAG -t $IMAGE:latest .
+          docker build --target migrator -t $IMAGE-migrator:$TAG -t $IMAGE-migrator:latest .
+
+  migrate:
+    needs: build
+    runs-on: self-hosted
+    steps:
+      - name: Apply database migrations
+        run: docker run --rm --env-file $DEPLOY_PATH/config/app.env $IMAGE-migrator:${GITHUB_SHA::7}
+
+  deploy:
+    needs: migrate
+    runs-on: self-hosted
+    environment: development
+    steps:
+      - name: Deploy container
+        run: |
+          cd $COMPOSE_PATH
+          export TAG=${GITHUB_SHA::7}
+          docker compose up -d repairconnect
+          echo '--- Container Status ---'
+          docker ps --filter name=repairconnect
+          echo '--- Health Check ---'
+          sleep 10
+          docker logs --tail 20 repairconnect
