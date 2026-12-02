@@ -96,8 +96,8 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
     });
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("ClientOnly", policy => policy.RequireRole("Client"));
-    options.AddPolicy("TechnicianOnly", policy => policy.RequireRole("Technician"));
+    options.AddPolicy("ClientOnly", policy => policy.RequireRole("Client", "Admin"));
+    options.AddPolicy("TechnicianOnly", policy => policy.RequireRole("Technician", "Admin"));
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
 builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();

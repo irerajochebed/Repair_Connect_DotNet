@@ -11,7 +11,7 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
     {
         builder.ToTable("Users", table =>
         {
-            table.HasCheckConstraint("CK_Users_Roles", "[Roles] BETWEEN 0 AND 7");
+            table.HasCheckConstraint("CK_Users_Roles", "[Roles] IN (0, 1, 2, 3, 4)");
             table.HasCheckConstraint("CK_Users_Status", "[Status] IN (N'Active', N'Inactive')");
         });
 

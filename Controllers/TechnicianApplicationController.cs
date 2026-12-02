@@ -11,7 +11,7 @@ namespace RepairConnect.Controllers;
 public sealed class TechnicianApplicationController(ITechnicianApplicationService applications) : ApiControllerBase
 {
     [HttpGet]
-    [Authorize(Policy = "ClientOnly")]
+    [Authorize(Roles = "Client")]
     [ProducesResponseType(typeof(TechnicianApplicationVm), StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
@@ -20,7 +20,7 @@ public sealed class TechnicianApplicationController(ITechnicianApplicationServic
     }
 
     [HttpPost]
-    [Authorize(Policy = "ClientOnly")]
+    [Authorize(Roles = "Client")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(7 * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]

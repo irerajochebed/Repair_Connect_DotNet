@@ -81,7 +81,7 @@ namespace RepairConnect.Data.Migrations
 
                     b.ToTable("Users", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Users_Roles", "[Roles] BETWEEN 0 AND 7");
+                            t.HasCheckConstraint("CK_Users_Roles", "[Roles] IN (0, 1, 2, 3, 4)");
 
                             t.HasCheckConstraint("CK_Users_Status", "[Status] IN (N'Active', N'Inactive')");
                         });
