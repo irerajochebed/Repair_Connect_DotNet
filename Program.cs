@@ -123,6 +123,7 @@ builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddScoped<IAccountCreationService, AccountCreationService>();
 builder.Services.AddScoped<ITechnicianApplicationService, TechnicianApplicationService>();
 builder.Services.AddScoped<ITechnicianDocumentStorage, TechnicianDocumentStorage>();
+builder.Services.AddScoped<ITechnicianPhotoStorage, TechnicianPhotoStorage>();
 builder.Services.AddScoped<IRepairImageStorage, RepairImageStorage>();
 builder.Services.AddScoped<IServiceCategoryService, ServiceCategoryService>();
 

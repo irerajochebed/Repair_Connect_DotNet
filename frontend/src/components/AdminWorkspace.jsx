@@ -565,7 +565,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
             {repairsError && <div className="admin-inline-error admin-list-error">{repairsError}</div>}
             <div className="admin-table-scroll">
               <table className="admin-table">
-                <thead><tr><th>Repair request</th><th>Client &amp; location</th><th>Suggested date</th><th>Status</th><th /></tr></thead>
+                <thead><tr><th>Repair request</th><th>Client &amp; location</th><th>Suggested date &amp; time</th><th>Lifecycle stage</th><th /></tr></thead>
                 <tbody>
                   {repairsData.items.map((r) => (
                     <tr key={r.id}>
@@ -574,21 +574,21 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                         <span className="admin-secondary">{r.categoryName} · {r.urgency} urgency{r.hasImage ? ' · Photo attached' : ''}</span>
                       </td>
                       <td><strong>{r.clientName}</strong><span className="admin-secondary">{r.serviceLocation}</span></td>
-                      <td>{r.preferredDate ? fmtDate(r.preferredDate) : 'Flexible'}</td>
                       <td>
-                        {r.status === 'Open' ? (
-                          r.bookingStatus === 'Pending' && r.assignedTechnicianName ? (
-                            <><span className="status-badge warning">Invited</span><span className="admin-secondary">{r.assignedTechnicianName}</span></>
-                          ) : (
-                            <><span className="status-badge warning">Open</span><span className="admin-secondary">{r.declinedCount > 0 ? `${r.declinedCount} declined` : 'No technician response yet'}</span></>
-                          )
-                        ) : (
-                          <><StatusBadge value={r.status} />{r.assignedTechnicianName && <span className="admin-secondary">{r.assignedTechnicianName}</span>}</>
-                        )}
+                        {r.preferredDate ? fmtDate(r.preferredDate) : 'Flexible'}
+                        {r.preferredTime && <span className="admin-secondary">{String(r.preferredTime).slice(0, 5)}</span>}
+                      </td>
+                      <td>
+                        <StatusBadge value={r.status} />
+                        <span className="admin-secondary">
+                          {r.lifecycleStage}
+                          {r.assignedTechnicianName ? ` · ${r.assignedTechnicianName}` : ''}
+                          {r.reviewRating ? ` · ★ ${r.reviewRating}/5` : ''}
+                        </span>
                       </td>
                       <td>
                         <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => openRepairModal(r.id)}>
-                          Inspect &amp; match
+                          Inspect lifecycle
                         </button>
                       </td>
                     </tr>
@@ -734,11 +734,17 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
               <div className="modal-body">
                 {repairDetailError && <div className="admin-form-error">{repairDetailError}</div>}
                 <h3 className="mb-1">{repairDetail.title}</h3>
-                <p className="text-muted mb-3">{repairDetail.categoryName} · {repairDetail.urgency} urgency · Status: {repairDetail.status}</p>
+                <p className="text-muted mb-3">{repairDetail.categoryName} · {repairDetail.urgency} urgency · Stage: <strong>{repairDetail.lifecycleStage}</strong></p>
                 <dl className="profile-details mt-0 mb-3">
                   <div><dt>Client</dt><dd>{repairDetail.clientName} ({repairDetail.clientEmail}{repairDetail.clientPhone ? ` · ${repairDetail.clientPhone}` : ''})</dd></div>
                   <div><dt>Location</dt><dd>{repairDetail.serviceLocation}</dd></div>
-                  <div><dt>Suggested date</dt><dd>{repairDetail.preferredDate ? fmtDate(repairDetail.preferredDate) : 'Flexible'}</dd></div>
+                  <div>
+                    <dt>Suggested date &amp; time</dt>
+                    <dd>
+                      {repairDetail.preferredDate ? fmtDate(repairDetail.preferredDate) : 'Flexible'}
+                      {repairDetail.preferredTime ? ` at ${String(repairDetail.preferredTime).slice(0, 5)}` : ''}
+                    </dd>
+                  </div>
                 </dl>
                 <p className="admin-review-bio mb-3">{repairDetail.description}</p>
                 {repairDetail.imageUrl && (
@@ -750,16 +756,45 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                   </div>
                 )}
 
-                <h4 className="admin-section-title">Matching technicians (by skill &amp; availability on suggested date)</h4>
+                <h4 className="admin-section-title">Repair lifecycle (from post to feedback)</h4>
+                <ul className="admin-document-list mb-3">
+                  {(repairDetail.lifecycleTimeline || []).map((step, i) => (
+                    <li key={i}>
+                      <div>
+                        <span className={`status-badge me-2 ${step.isDone ? 'success' : 'neutral'}`}>
+                          {step.isDone ? 'Done' : 'Pending'}
+                        </span>
+                        <strong>{step.title}</strong>
+                        {step.details && <span className="admin-secondary">{step.details}</span>}
+                      </div>
+                      <small>{step.timestamp ? fmtDateTime(step.timestamp) : '—'}</small>
+                    </li>
+                  ))}
+                </ul>
+
+                {repairDetail.review && (
+                  <div className="panel p-3 mb-3 bg-light">
+                    <strong>Client feedback: {'★'.repeat(repairDetail.review.rating)}{'☆'.repeat(5 - repairDetail.review.rating)} ({repairDetail.review.rating}/5)</strong>
+                    {repairDetail.review.comment && <p className="mb-1">{repairDetail.review.comment}</p>}
+                    <small className="text-muted">Submitted {fmtDateTime(repairDetail.review.createdAt)}</small>
+                  </div>
+                )}
+
+                <h4 className="admin-section-title">Matching technicians (by skill &amp; availability on suggested date/time)</h4>
                 <div className="d-grid gap-2 mt-2">
                   {(repairDetail.matchingTechnicians || []).map((t) => (
                     <div key={t.userId} className="panel p-3">
                       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                        <div>
-                          <strong>{t.displayName} ({t.specialization} · {t.yearsOfExperience} yrs)</strong>
-                          <span className="admin-secondary">
-                            Skills: {(t.approvedCategories || []).join(', ') || 'None'} · Location: {t.address || 'Not listed'} · Active jobs: {t.activeBookingCount}
-                          </span>
+                        <div className="d-flex align-items-center gap-2">
+                          {t.profilePhotoUrl && (
+                            <img src={t.profilePhotoUrl} alt={t.displayName} className="rounded-circle border" style={{ width: 40, height: 40, objectFit: 'cover' }} />
+                          )}
+                          <div>
+                            <strong>{t.displayName} ({t.specialization} · {t.yearsOfExperience} yrs)</strong>
+                            <span className="admin-secondary">
+                              Skills: {(t.approvedCategories || []).join(', ') || 'None'} · Location: {t.address || 'Not listed'} · Active jobs: {t.activeBookingCount}
+                            </span>
+                          </div>
                         </div>
                         <div className="d-flex flex-wrap gap-1 align-items-center">
                           <span className={`status-badge ${t.matchesSkill ? 'success' : 'neutral'}`}>
@@ -770,7 +805,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                           </span>
                         </div>
                       </div>
-                      {repairDetail.status === 'Open' && t.matchesSkill && (
+                      {repairDetail.status === 'Open' && t.matchesSkill && !t.isCurrentlyWorking && (
                         <div className="d-flex flex-wrap gap-2 align-items-center mt-2 pt-2 border-top">
                           <input
                             type="text"

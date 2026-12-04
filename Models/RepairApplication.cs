@@ -13,5 +13,6 @@ public sealed class RepairApplication
     [MaxLength(1000)]
     public string? Message { get; set; }
     public DateOnly? ProposedDate { get; set; }
+    public TimeOnly? ProposedTime { get; set; }
     public DateTime AppliedAt { get; set; } = DateTime.UtcNow;
 }

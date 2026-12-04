@@ -15,7 +15,11 @@ function formatDateTime(value) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-function JobApplication({ item, busy, onApply, onDecline }) {
+function formatTimeOnly(value) {
+  return value ? String(value).slice(0, 5) : '';
+}
+
+function JobApplication({ item, busy, working, onApply, onDecline }) {
   const suggested = item.assignedScheduledDate || item.preferredDate;
   const [today] = useState(() => {
     const now = new Date();
@@ -30,8 +34,9 @@ function JobApplication({ item, busy, onApply, onDecline }) {
   function apply(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    onApply(item.id, {
+    onApply(item, {
       proposedDate: form.get('proposedDate') || null,
+      proposedTime: form.get('proposedTime') || null,
       message: form.get('message').trim() || null,
     });
   }
@@ -39,7 +44,7 @@ function JobApplication({ item, busy, onApply, onDecline }) {
   return (
     <>
       <details className="job-application">
-        <summary className="btn btn-primary btn-sm">Apply for job</summary>
+        <summary className="btn btn-primary btn-sm">{item.isClientSelected ? 'Confirm availability' : 'Apply for job'}</summary>
         <form onSubmit={apply}>
           <label>Message to client (optional)
             <textarea name="message" className="form-control" rows={2} maxLength={1000} />
@@ -48,11 +53,17 @@ function JobApplication({ item, busy, onApply, onDecline }) {
             <input type="date" name="proposedDate" className="form-control" min={today}
               defaultValue={suggested >= today ? suggested : ''} />
           </label>
-          <button className="btn btn-primary btn-sm" disabled={busy}>Send application</button>
+          <label>Time (optional)
+            <input type="time" name="proposedTime" className="form-control"
+              defaultValue={suggested >= today ? formatTimeOnly(item.assignedScheduledTime || item.preferredTime) : ''} />
+          </label>
+          <button className="btn btn-primary btn-sm" disabled={busy || working}>
+            {item.isClientSelected ? 'Confirm booking' : 'Send application'}
+          </button>
         </form>
       </details>
       <details>
-        <summary className="small text-muted">{item.isAdminAssignment ? 'Decline invitation' : 'Not available?'}</summary>
+        <summary className="small text-muted">{(item.isAdminAssignment || item.isClientSelected) ? 'Decline invitation' : 'Not available?'}</summary>
         <form onSubmit={(event) => {
           event.preventDefault();
           onDecline(item.id, new FormData(event.currentTarget).get('reason').trim());
@@ -83,7 +94,7 @@ function RepairApplicants({ applicants, busy, onSelect }) {
             <span className="applicant-specialty">{person.specialization}</span>
             {person.bio && <p>{person.bio}</p>}
             {person.message && <blockquote aria-label="Application message">{person.message}</blockquote>}
-            {person.proposedDate && <small>Proposed date · {formatDate(person.proposedDate)}</small>}
+            {person.proposedDate && <small>Proposed date · {formatDate(person.proposedDate)} {formatTimeOnly(person.proposedTime)}</small>}
             <button type="button" className="btn btn-primary btn-sm mt-auto align-self-start"
               disabled={busy} onClick={() => onSelect(person.technicianId)}>
               Choose technician
@@ -95,11 +106,12 @@ function RepairApplicants({ applicants, busy, onSelect }) {
   );
 }
 
-function ClientRequestRow({ item, expanded, onToggle, busy, onSelect }) {
+function ClientRequestRow({ item, expanded, onToggle, busy, onSelect, onReview }) {
   const row = useRef(null);
   const booking = item.activeBooking;
   const isOpen = item.status === 'Open';
-  const status = booking?.status === 'InProgress' ? 'In progress' : item.status;
+  const awaitingConfirmation = booking?.isClientSelected && booking.status === 'Pending';
+  const status = awaitingConfirmation ? 'Awaiting confirmation' : booking?.status === 'InProgress' ? 'In progress' : item.status;
   const rowId = `request-${item.id}`;
 
   useEffect(() => {
@@ -127,21 +139,42 @@ function ClientRequestRow({ item, expanded, onToggle, busy, onSelect }) {
               <div><dt>Service</dt><dd>{item.categoryName}</dd></div>
               <div><dt>Location</dt><dd>{item.serviceLocation}</dd></div>
               <div><dt>Urgency</dt><dd>{item.urgency}</dd></div>
-              {item.preferredDate && <div><dt>Preferred date</dt><dd>{formatDate(item.preferredDate)}</dd></div>}
+              {item.preferredDate && <div><dt>Preferred date</dt><dd>{formatDate(item.preferredDate)} {formatTimeOnly(item.preferredTime)}</dd></div>}
             </dl>
             {item.imageUrl && (
               <a href={item.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
                 <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
               </a>
             )}
-            {isOpen ? (
+            {isOpen && !awaitingConfirmation ? (
               <RepairApplicants applicants={item.applicants || []} busy={busy} onSelect={onSelect} />
             ) : booking && (
               <div className="request-booking">
                 <h4>Your technician</h4>
+                {booking.technicianPhotoUrl && <img src={booking.technicianPhotoUrl} width="32" height="32" className="rounded-circle me-2" alt="" />}
                 <strong>{booking.technicianName}</strong>
-                {booking.scheduledDate && <p>Scheduled for {formatDate(booking.scheduledDate)}</p>}
+                {booking.scheduledDate && <p>Scheduled for {formatDateTime(booking.scheduledDate)}</p>}
                 {booking.responseNote && <p>{booking.responseNote}</p>}
+                {booking.status === 'Completed' && (booking.review ? (
+                  <div className="mt-2">
+                    <strong>Your feedback · {booking.review.rating}/5</strong>
+                    {booking.review.comment && <p>{booking.review.comment}</p>}
+                  </div>
+                ) : (
+                  <form className="d-grid gap-2 mt-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    onReview({ rating: Number(form.get('rating')), comment: form.get('comment').trim() || null });
+                  }}>
+                    <label>Rate this repair
+                      <select name="rating" className="form-select w-auto" defaultValue="5">
+                        {[5, 4, 3, 2, 1].map(value => <option key={value} value={value}>{value} / 5</option>)}
+                      </select>
+                    </label>
+                    <label>Comment (optional)<input className="form-control" name="comment" maxLength={2000} /></label>
+                    <button className="btn btn-primary btn-sm justify-self-start" disabled={busy}>Submit feedback</button>
+                  </form>
+                ))}
               </div>
             )}
           </>
@@ -247,23 +280,35 @@ export default function RepairWorkspace({
   if (panel === 'board') {
     const pendingAssignments = board?.pendingAssignments || [];
     const openRepairs = board?.openRepairs || [];
+    const isWorking = Boolean(board?.isCurrentlyWorking);
     const matching = openRepairs.filter((r) => r.isEligible);
     const other = openRepairs.filter((r) => !r.isEligible);
 
-    const applyForJob = (id, application) => runAction(
-      `apply-${id}`, () => api.post(`/api/repair-requests/${id}/applications`, application),
-      'Application sent to the client.'
-    );
+    const respondToJob = (item, application) => {
+      if (item.isClientSelected) {
+        return runAction(`confirm-${item.id}`, () => api.post(`/api/repair-requests/${item.id}/accept`, {
+          scheduledDate: application.proposedDate, scheduledTime: application.proposedTime, note: application.message,
+        }), 'Booking confirmed. View it in My jobs.');
+      }
+      return runAction(`apply-${item.id}`, () => api.post(`/api/repair-requests/${item.id}/applications`, application),
+        'Application sent to the client.');
+    };
     const declineJob = (id, note) => runAction(
       `decline-${id}`, () => api.post(`/api/repair-requests/${id}/decline`, { note }), 'Repair declined.'
     );
 
     return (
       <>
+        {isWorking && (
+          <div className="alert alert-warning mb-3" role="status">
+            <strong>Active job in progress:</strong> You cannot accept or take another service while currently working on a scheduled repair. Complete your current job in <button type="button" className="text-button fw-semibold" onClick={() => setPanel('jobs')}>My jobs</button> first.
+          </div>
+        )}
+
         {pendingAssignments.length > 0 && (
           <section className="board-section">
             <header className="board-heading">
-              <h2>Admin invitations</h2>
+              <h2>Invitations</h2>
               <span>{pendingAssignments.length} invited</span>
             </header>
             <div className="posted-grid">
@@ -271,19 +316,24 @@ export default function RepairWorkspace({
                 <article key={item.id} id={`request-${item.id}`} className="posted-card border-primary">
                   <header>
                     <span>{item.categoryName}</span>
-                    <small className="text-primary fw-semibold">Invitation · {item.urgency} urgency</small>
+                    <small className="text-primary fw-semibold">{item.isClientSelected ? 'Client invitation' : 'Admin invitation'} · {item.urgency} urgency</small>
                   </header>
                   <h3>{item.title}</h3>
                   <p>{item.description}</p>
                   <small>Client: {item.clientName} · {item.serviceLocation}</small>
-                  {item.preferredDate && <small>Client suggested date · {formatDate(item.preferredDate)}</small>}
-                  {item.adminNote && <small>Admin note: {item.adminNote}</small>}
+                  {item.preferredDate && (
+                    <small>
+                      Requested slot: {formatDate(item.preferredDate)}
+                      {item.preferredTime ? ` at ${formatTimeOnly(item.preferredTime)}` : ''}
+                    </small>
+                  )}
+                  {item.adminNote && <small>Note: {item.adminNote}</small>}
                   {item.imageUrl && (
                     <a href={item.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
                       <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
                     </a>
                   )}
-                  <JobApplication item={item} busy={Boolean(busyKey)} onApply={applyForJob} onDecline={declineJob} />
+                  <JobApplication item={item} busy={Boolean(busyKey)} working={isWorking} onApply={respondToJob} onDecline={declineJob} />
                 </article>
               ))}
             </div>
@@ -321,13 +371,18 @@ export default function RepairWorkspace({
                 <h3>{item.title}</h3>
                 <p>{item.description}</p>
                 <small>{item.serviceLocation}</small>
-                {item.preferredDate && <small>Preferred date · {formatDate(item.preferredDate)}</small>}
+                {item.preferredDate && (
+                  <small>
+                    Preferred: {formatDate(item.preferredDate)}
+                    {item.preferredTime ? ` at ${formatTimeOnly(item.preferredTime)}` : ''}
+                  </small>
+                )}
                 {item.imageUrl && (
                   <a href={item.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
                     <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
                   </a>
                 )}
-                <JobApplication item={item} busy={Boolean(busyKey)} onApply={applyForJob} onDecline={declineJob} />
+                <JobApplication item={item} busy={Boolean(busyKey)} working={isWorking} onApply={respondToJob} onDecline={declineJob} />
               </article>
             ))}
 
@@ -360,6 +415,7 @@ export default function RepairWorkspace({
   }
 
   if (panel === 'jobs') {
+    const hasInProgress = jobs.some((j) => j.status === 'InProgress');
     return (
       <section className="board-section">
         <header className="board-heading"><h2>My repair jobs</h2></header>
@@ -379,7 +435,10 @@ export default function RepairWorkspace({
                   {job.categoryName} · {job.serviceLocation} · Client: {job.clientName}
                 </p>
                 <p>{job.description}</p>
-                {job.scheduledDate && <small>Scheduled date: {formatDate(job.scheduledDate)}</small>}
+                {job.scheduledDate && <small>Scheduled for {formatDateTime(job.scheduledDate)}</small>}
+                {job.startedAt && <small>Started · {formatDateTime(job.startedAt)}</small>}
+                {job.completedAt && <small>Completed · {formatDateTime(job.completedAt)}</small>}
+                {job.review && <div><strong>Client feedback · {job.review.rating}/5</strong>{job.review.comment && <p>{job.review.comment}</p>}</div>}
                 {job.responseNote && <small>Note: {job.responseNote}</small>}
                 {job.imageUrl && (
                   <a href={job.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
@@ -390,7 +449,7 @@ export default function RepairWorkspace({
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={busyKey === `job-${job.repairRequestId}`}
+                    disabled={busyKey === `job-${job.repairRequestId}` || (job.status === 'Accepted' && hasInProgress)}
                     onClick={() =>
                       runAction(
                         `job-${job.repairRequestId}`,
@@ -434,6 +493,9 @@ export default function RepairWorkspace({
                   { pathname: location.pathname, search: location.search, hash: expanded ? '' : hash },
                   { replace: true, preventScrollReset: true }
                 )}
+                onReview={(feedback) => runAction(`review-${item.id}`,
+                  () => api.post(`/api/repair-requests/${item.id}/review`, feedback), 'Feedback submitted.'
+                )}
                 onSelect={(id) => runAction(
                   `select-${item.id}`,
                   () => api.post(`/api/repair-requests/${item.id}/applications/${id}/select`, {}),
@@ -446,4 +508,3 @@ export default function RepairWorkspace({
     </section>
   );
 }
-

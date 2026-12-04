@@ -14,6 +14,7 @@ public sealed class RepairRequest
     public required string ServiceLocation { get; set; }
     public RepairUrgency Urgency { get; set; } = RepairUrgency.Medium;
     public DateOnly? PreferredDate { get; set; }
+    public TimeOnly? PreferredTime { get; set; }
     public RepairRequestStatus Status { get; set; } = RepairRequestStatus.Open;
     public string? ImagePath { get; set; }
     public DateTime CreatedAt { get; set; }

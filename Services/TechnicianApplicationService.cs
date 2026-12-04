@@ -12,6 +12,7 @@ namespace RepairConnect.Services;
 public sealed class TechnicianApplicationService(
     RepairConnectDbContext context,
     ITechnicianDocumentStorage storage,
+    ITechnicianPhotoStorage photoStorage,
     ILogger<TechnicianApplicationService> logger,
     INotificationService notificationService) : ITechnicianApplicationService
 {
@@ -68,8 +69,21 @@ public sealed class TechnicianApplicationService(
             uploadedPath = upload.Data;
         }
 
+        string? uploadedPhotoPath = null;
+        if (request.ProfilePhoto != null)
+        {
+            var photoUpload = await photoStorage.SaveAsync(userId, request.ProfilePhoto, cancellationToken);
+            if (!photoUpload.Succeeded)
+            {
+                if (uploadedPath != null) DeleteFile(uploadedPath);
+                return ServiceResult<TechnicianApplicationSubmission>.Failure(photoUpload.Error ?? "The profile photo could not be uploaded.", photoUpload.ErrorType);
+            }
+            uploadedPhotoPath = photoUpload.Data;
+        }
+
         var created = profile == null;
         List<string> previousDocuments = [];
+        string? previousPhoto = null;
         try
         {
             if (profile == null)
@@ -82,6 +96,12 @@ public sealed class TechnicianApplicationService(
                 previousDocuments = profile.Documents.Select(d => d.Document).ToList();
                 context.TechnicianDocuments.RemoveRange(profile.Documents);
                 profile.Documents.Clear();
+            }
+
+            if (uploadedPhotoPath != null)
+            {
+                previousPhoto = profile.ProfilePhoto;
+                profile.ProfilePhoto = uploadedPhotoPath;
             }
 
             profile.Specialization = request.Specialization!;
@@ -115,13 +135,13 @@ public sealed class TechnicianApplicationService(
         }
         catch
         {
-            // Failed database writes must never leave an uploaded private document behind.
             if (uploadedPath != null) DeleteFile(uploadedPath);
+            if (uploadedPhotoPath != null) DeletePhoto(uploadedPhotoPath);
             throw;
         }
 
-        // A rejected application's old evidence remains intact until its replacement is committed.
         foreach (var previous in previousDocuments) DeleteFile(previous);
+        if (previousPhoto != null) DeletePhoto(previousPhoto);
         return ServiceResult<TechnicianApplicationSubmission>.Success(new(ToVm(profile), created));
     }
 
@@ -154,6 +174,48 @@ public sealed class TechnicianApplicationService(
         return ServiceResult<TechnicianApplicationVm>.Success(ToVm(profile));
     }
 
+    public async Task<ServiceResult<TechnicianApplicationVm>> UpdatePhotoAsync(int userId, IFormFile photo, CancellationToken ct = default)
+    {
+        var profile = await Profiles().SingleOrDefaultAsync(p => p.UserId == userId && p.User.Status == UserStatus.Active, ct);
+        if (profile == null) return ServiceResult<TechnicianApplicationVm>.NotFound("Technician profile not found.");
+
+        var upload = await photoStorage.SaveAsync(userId, photo, ct);
+        if (!upload.Succeeded)
+            return ServiceResult<TechnicianApplicationVm>.Failure(upload.Error ?? "Could not upload profile photo.", upload.ErrorType);
+
+        var oldPhoto = profile.ProfilePhoto;
+        profile.ProfilePhoto = upload.Data;
+        try
+        {
+            await context.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            DeletePhoto(upload.Data!);
+            throw;
+        }
+
+        if (oldPhoto != null) DeletePhoto(oldPhoto);
+        return ServiceResult<TechnicianApplicationVm>.Success(ToVm(profile));
+    }
+
+    public async Task<ServiceResult<TechnicianApplicationVm>> UpdateAvailabilityAsync(int userId, AvailabilityStatus status, CancellationToken ct = default)
+    {
+        if (!Enum.IsDefined(status))
+            return ServiceResult<TechnicianApplicationVm>.Failure("Choose a valid availability status.");
+
+        var profile = await Profiles().SingleOrDefaultAsync(p => p.UserId == userId && p.Status == VerificationStatus.Approved && p.User.Status == UserStatus.Active, ct);
+        if (profile == null) return ServiceResult<TechnicianApplicationVm>.Failure("An approved technician account is required.", ServiceErrorType.Forbidden);
+
+        var hasActiveWork = await context.Bookings.AnyAsync(b => b.TechnicianUserId == userId && b.Status == BookingStatus.InProgress, ct);
+        if (hasActiveWork && status != AvailabilityStatus.Busy)
+            return ServiceResult<TechnicianApplicationVm>.Failure("Complete your active in-progress repair before changing your availability.", ServiceErrorType.Conflict);
+
+        profile.AvailabilityStatus = status;
+        await context.SaveChangesAsync(ct);
+        return ServiceResult<TechnicianApplicationVm>.Success(ToVm(profile));
+    }
+
     public async Task<ServiceResult<StoredTechnicianDocument>> GetDocumentAsync(int documentId, int userId, bool isAdmin, CancellationToken cancellationToken = default)
     {
         var document = await context.TechnicianDocuments.AsNoTracking()
@@ -174,6 +236,12 @@ public sealed class TechnicianApplicationService(
         catch (Exception exception) { logger.LogWarning(exception, "An unused technician document could not be removed."); }
     }
 
+    private void DeletePhoto(string photo)
+    {
+        try { photoStorage.Delete(photo); }
+        catch (Exception exception) { logger.LogWarning(exception, "An unused technician photo could not be removed."); }
+    }
+
     private static TechnicianApplicationVm ToVm(TechnicianProfile profile) => new()
     {
         UserId = profile.UserId,
@@ -181,6 +249,7 @@ public sealed class TechnicianApplicationService(
         YearsOfExperience = profile.YearsOfExperience,
         Bio = profile.Bio,
         Address = profile.Address,
+        ProfilePhotoUrl = string.IsNullOrEmpty(profile.ProfilePhoto) ? null : $"/api/technicians/{profile.UserId}/photo",
         Status = profile.Status,
         AvailabilityStatus = profile.AvailabilityStatus,
         RejectionReason = profile.RejectionReason,
