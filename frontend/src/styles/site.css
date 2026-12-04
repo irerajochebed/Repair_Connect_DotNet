@@ -354,8 +354,8 @@ textarea.form-control{resize:vertical;min-height:130px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
 
-.repair-page{max-width:850px;padding-block:2rem}
-.repair-page h1{margin:0 0 .75rem}
+.repair-page{max-width:38.5rem;padding-block:1.5rem}
+.repair-page h1{font-size:1.125rem;margin:0 0 .6rem}
 .repair-availability{font-size:.9375rem;color:var(--muted);margin:0}
 .repair-page:has(> .repair-availability) > :is(h1, .repair-availability){
  margin-inline-start:clamp(.5rem,2vw,1.25rem);
@@ -377,7 +377,17 @@ textarea.form-control{resize:vertical;min-height:130px}
 .repair-panel button{justify-self:start}
 
 .client-workspace .workspace-heading h1{font-size:1.125rem;margin:0}
-.repair-page #repair-form{max-width:46rem;padding:clamp(1rem,3vw,1.6rem)}
+#repair-form{gap:.7rem;padding:clamp(.9rem,2vw,1.25rem);margin-bottom:0}
+#repair-form :is(label,.service-field){min-width:0;gap:.25rem;font-size:.8125rem;line-height:1.45}
+#repair-form :is(.form-control,.form-select){min-width:0;min-height:2.4rem;padding:.45rem .7rem;font-size:.875rem}
+#repair-form .form-select{padding-right:2rem}
+#repair-form textarea{min-height:4.5rem}
+#repair-form .field-hint{margin:0}
+#repair-form .btn{min-height:2.4rem;padding:.45rem 1rem}
+@media(max-width:575px){
+ #repair-form :is(.form-control,.form-select){font-size:1rem;min-height:2.75rem}
+ #repair-form .btn{min-height:2.75rem}
+}
 .service-field{display:grid;gap:.4rem;font-size:.9rem;font-weight:500}
 .service-field small{color:var(--muted);font-weight:400}
 :is(#service-picker,.category-picker){position:relative}
