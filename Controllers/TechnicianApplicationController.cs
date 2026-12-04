@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using RepairConnect.Models.Enums;
 using RepairConnect.Models.ViewModels;
 using RepairConnect.Services;
 
@@ -11,7 +12,7 @@ namespace RepairConnect.Controllers;
 public sealed class TechnicianApplicationController(ITechnicianApplicationService applications) : ApiControllerBase
 {
     [HttpGet]
-    [Authorize(Policy = "ClientOnly")]
+    [Authorize(Roles = "Client")]
     [ProducesResponseType(typeof(TechnicianApplicationVm), StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
@@ -20,10 +21,10 @@ public sealed class TechnicianApplicationController(ITechnicianApplicationServic
     }
 
     [HttpPost]
-    [Authorize(Policy = "ClientOnly")]
+    [Authorize(Roles = "Client")]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(7 * 1024 * 1024)]
-    [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 11 * 1024 * 1024)]
     [ProducesResponseType(typeof(TechnicianApplicationVm), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(TechnicianApplicationVm), StatusCodes.Status200OK)]
     public async Task<IActionResult> Submit([FromForm] TechnicianApplicationRequest request, CancellationToken cancellationToken)
@@ -39,6 +40,23 @@ public sealed class TechnicianApplicationController(ITechnicianApplicationServic
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> AddCategories(CategoryRequest request, CancellationToken ct) =>
         ToActionResult(await applications.AddCategoriesAsync(CurrentUserId, request.CategoryIds, ct));
+
+    [HttpPost("photo")]
+    [Authorize(Roles = "Client")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<IActionResult> UploadPhoto(IFormFile photo, CancellationToken ct)
+    {
+        if (photo == null) return BadRequest(new { detail = "Select a profile photo to upload." });
+        return ToActionResult(await applications.UpdatePhotoAsync(CurrentUserId, photo, ct));
+    }
+
+    public sealed record AvailabilityUpdateRequest(AvailabilityStatus Status);
+
+    [HttpPut("availability")]
+    [Authorize(Policy = "TechnicianOnly")]
+    public async Task<IActionResult> UpdateAvailability([FromBody] AvailabilityUpdateRequest request, CancellationToken ct) =>
+        ToActionResult(await applications.UpdateAvailabilityAsync(CurrentUserId, request.Status, ct));
 
     [HttpGet("documents/{id:int}")]
     public async Task<IActionResult> Document(int id, CancellationToken cancellationToken)

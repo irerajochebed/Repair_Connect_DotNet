@@ -37,11 +37,15 @@ public class RepairRequestConfiguration : IEntityTypeConfiguration<RepairRequest
             .HasSentinel(RepairUrgency.Medium);
 
         builder.Property(rr => rr.PreferredDate);
+        builder.Property(rr => rr.PreferredTime);
 
         builder.Property(rr => rr.Status)
             .HasConversion<string>()
             .HasMaxLength(16)
             .HasDefaultValue(RepairRequestStatus.Open);
+
+        builder.Property(rr => rr.ImagePath)
+            .HasMaxLength(512);
 
         builder.Property(rr => rr.CreatedAt)
             .HasDefaultValueSql("SYSUTCDATETIME()");

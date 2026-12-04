@@ -97,14 +97,14 @@ public sealed class TechnicianApplicationTests : IDisposable
         var response = await customer.PostAsJsonAsync("/api/repair-requests", new { categoryIds = new[] { carpentry, plumbing },
             title = "Kitchen repairs", description = "Leaking tap and broken cabinet", serviceLocation = "Kigali", urgency = "Medium" });
         var jobs = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ids").EnumerateArray().Select(x => x.GetInt32()).ToArray();
-        async Task<HttpStatusCode> Accept(int index) =>
-            (await tech.PostAsJsonAsync($"/api/repair-requests/{jobs[index]}/accept", new { })).StatusCode;
-        Assert.Equal(HttpStatusCode.NoContent, await Accept(0));
-        Assert.Equal(HttpStatusCode.Conflict, await Accept(1));
+        async Task<HttpStatusCode> Apply(int index) =>
+            (await tech.PostAsJsonAsync($"/api/repair-requests/{jobs[index]}/applications", new { })).StatusCode;
+        Assert.Equal(HttpStatusCode.NoContent, await Apply(0));
+        Assert.Equal(HttpStatusCode.Conflict, await Apply(1));
         var review = await admin.GetFromJsonAsync<JsonElement>(path);
         Assert.Equal(plumbing, Assert.Single(review.GetProperty("pendingCategories").EnumerateArray()).GetProperty("id").GetInt32());
         (await admin.PutAsJsonAsync(path + "/category-review", new { categoryIds = new[] { plumbing }, approve, reason = "Training required" })).EnsureSuccessStatusCode();
-        Assert.Equal(approve ? HttpStatusCode.NoContent : HttpStatusCode.Conflict, await Accept(1));
+        Assert.Equal(approve ? HttpStatusCode.NoContent : HttpStatusCode.Conflict, await Apply(1));
         var profile = await tech.GetFromJsonAsync<JsonElement>("/api/technician-application");
         var categories = profile.GetProperty("categories").EnumerateArray().ToDictionary(x => x.GetProperty("id").GetInt32(), x => x.GetProperty("status").GetString());
         Assert.Equal("Approved", categories[carpentry]);
@@ -139,11 +139,11 @@ public sealed class TechnicianApplicationTests : IDisposable
         response.EnsureSuccessStatusCode();
         var requests = await response.Content.ReadFromJsonAsync<JsonElement>();
         var ids = requests.GetProperty("ids").EnumerateArray().Select(x => x.GetInt32()).ToArray();
-        Assert.Equal(HttpStatusCode.Forbidden, (await applicant.PostAsJsonAsync($"/api/repair-requests/{ids[0]}/accept", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await applicant.PostAsJsonAsync($"/api/repair-requests/{ids[0]}/applications", new { })).StatusCode);
         (await admin.PutAsync($"/api/admin/technicians/{id}/approve", null)).EnsureSuccessStatusCode();
         await LoginAsync(applicant, "client@tests.invalid");
         foreach (var request in ids)
-            Assert.Equal(HttpStatusCode.NoContent, (await applicant.PostAsJsonAsync($"/api/repair-requests/{request}/accept", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await applicant.PostAsJsonAsync($"/api/repair-requests/{request}/applications", new { })).StatusCode);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class TechnicianApplicationTests : IDisposable
         var approvedIdentity = await owner.GetFromJsonAsync<JsonElement>("/api/auth/me");
         Assert.Equal(userId, approvedIdentity.GetProperty("id").GetInt32());
         Assert.Equal("Client, Technician", approvedIdentity.GetProperty("roles").GetString());
-        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/Dashboard")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/repair-requests/board")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/admin/users")).StatusCode);
         var approved = await owner.GetFromJsonAsync<JsonElement>("/api/technician-application");
         Assert.Equal("Approved", approved.GetProperty("status").GetString());

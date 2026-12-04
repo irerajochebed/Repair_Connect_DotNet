@@ -79,7 +79,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal(user.Id, me.GetProperty("id").GetInt32());
         AssertSafeAccount(me, "NewClient@tests.invalid");
         Assert.Equal("2000-04-16", me.GetProperty("dateOfBirth").GetString());
-        Assert.Contains("<span data-greeting-name>New Client</span>", await client.GetStringAsync("/Dashboard"));
+        Assert.Equal("New Client", me.GetProperty("displayName").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/admin/users")).StatusCode);
         await TokenAsync(client);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);

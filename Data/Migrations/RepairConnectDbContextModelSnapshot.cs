@@ -81,7 +81,7 @@ namespace RepairConnect.Data.Migrations
 
                     b.ToTable("Users", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Users_Roles", "[Roles] BETWEEN 0 AND 7");
+                            t.HasCheckConstraint("CK_Users_Roles", "[Roles] IN (0, 1, 2, 3, 4)");
 
                             t.HasCheckConstraint("CK_Users_Status", "[Status] IN (N'Active', N'Inactive')");
                         });
@@ -109,10 +109,20 @@ namespace RepairConnect.Data.Migrations
                     b.Property<DateTime?>("EndedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("IsClientSelected")
+                        .HasColumnType("bit");
+
                     b.Property<int>("RepairRequestId")
                         .HasColumnType("int");
 
+                    b.Property<string>("ResponseNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<DateTime?>("ScheduledDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("StartedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
@@ -182,6 +192,34 @@ namespace RepairConnect.Data.Migrations
                     b.ToTable("Notifications", (string)null);
                 });
 
+            modelBuilder.Entity("RepairConnect.Models.RepairApplication", b =>
+                {
+                    b.Property<int>("RepairRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TechnicianId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AppliedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateOnly?>("ProposedDate")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly?>("ProposedTime")
+                        .HasColumnType("time");
+
+                    b.HasKey("RepairRequestId", "TechnicianId");
+
+                    b.HasIndex("TechnicianId");
+
+                    b.ToTable("RepairApplications");
+                });
+
             modelBuilder.Entity("RepairConnect.Models.RepairRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -206,8 +244,15 @@ namespace RepairConnect.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ImagePath")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<DateOnly?>("PreferredDate")
                         .HasColumnType("date");
+
+                    b.Property<TimeOnly?>("PreferredTime")
+                        .HasColumnType("time");
 
                     b.Property<string>("ServiceLocation")
                         .IsRequired()
@@ -243,6 +288,40 @@ namespace RepairConnect.Data.Migrations
                             t.HasCheckConstraint("CK_RepairRequests_Status", "[Status] IN (N'Open', N'Booked', N'Completed', N'Cancelled')");
 
                             t.HasCheckConstraint("CK_RepairRequests_Urgency", "[Urgency] IN (N'Low', N'Medium', N'High')");
+                        });
+                });
+
+            modelBuilder.Entity("RepairConnect.Models.Review", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId")
+                        .IsUnique();
+
+                    b.ToTable("Reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Reviews_Rating", "[Rating] >= 1 AND [Rating] <= 5");
                         });
                 });
 
@@ -423,6 +502,25 @@ namespace RepairConnect.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("RepairConnect.Models.RepairApplication", b =>
+                {
+                    b.HasOne("RepairConnect.Models.RepairRequest", "RepairRequest")
+                        .WithMany()
+                        .HasForeignKey("RepairRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RepairConnect.Models.TechnicianProfile", "Technician")
+                        .WithMany()
+                        .HasForeignKey("TechnicianId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RepairRequest");
+
+                    b.Navigation("Technician");
+                });
+
             modelBuilder.Entity("RepairConnect.Models.RepairRequest", b =>
                 {
                     b.HasOne("RepairConnect.Models.ServiceCategory", "Category")
@@ -440,6 +538,17 @@ namespace RepairConnect.Data.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("Client");
+                });
+
+            modelBuilder.Entity("RepairConnect.Models.Review", b =>
+                {
+                    b.HasOne("RepairConnect.Models.Booking", "Booking")
+                        .WithOne("Review")
+                        .HasForeignKey("RepairConnect.Models.Review", "BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
                 });
 
             modelBuilder.Entity("RepairConnect.Models.TechnicianCategory", b =>
@@ -497,6 +606,11 @@ namespace RepairConnect.Data.Migrations
                     b.Navigation("ReviewedProfiles");
 
                     b.Navigation("TechnicianProfile");
+                });
+
+            modelBuilder.Entity("RepairConnect.Models.Booking", b =>
+                {
+                    b.Navigation("Review");
                 });
 
             modelBuilder.Entity("RepairConnect.Models.RepairRequest", b =>

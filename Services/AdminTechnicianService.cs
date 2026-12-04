@@ -161,7 +161,12 @@ public class AdminTechnicianService : IAdminTechnicianService
             return ServiceResult.Failure("Activate the applicant's account before approving it.");
         }
 
+        var wasAlreadyApproved = profile.Status == VerificationStatus.Approved;
         profile.Status = VerificationStatus.Approved;
+        if (!wasAlreadyApproved)
+        {
+            profile.AvailabilityStatus = AvailabilityStatus.Available;
+        }
         profile.User.Roles |= UserRoles.Client | UserRoles.Technician;
         profile.ReviewedByUserId = currentAdminId;
         profile.ReviewedAt = DateTime.UtcNow;
@@ -179,12 +184,15 @@ public class AdminTechnicianService : IAdminTechnicianService
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        await _notificationService.CreateNotificationAsync(
-            userId,
-            "Technician Application Approved",
-            "Congratulations! Your technician application has been approved. You can now access the Repair Board to accept jobs.",
-            "/Dashboard?panel=board",
-            cancellationToken);
+        if (!wasAlreadyApproved)
+        {
+            await _notificationService.CreateNotificationAsync(
+                userId,
+                "Technician Application Approved",
+                "Congratulations! Your technician application has been approved. You can now access the Repair Board to apply for jobs.",
+                "/Dashboard?panel=board",
+                cancellationToken);
+        }
 
         return ServiceResult.Success();
     }

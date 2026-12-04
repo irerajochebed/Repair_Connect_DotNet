@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using RepairConnect.Controllers;
@@ -14,6 +13,18 @@ using RepairConnect.Models.Enums;
 using RepairConnect.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// 1. Security & CORS: Allow the React (Vite) frontend to call this Web API with cookies & CSRF tokens.
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("FrontendPolicy", policy =>
+    {
+        policy.WithOrigins("http://localhost:5173", "https://localhost:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
 
 builder.Services.AddScoped<ApiAntiforgeryFilter>();
 builder.Services.AddAntiforgery(options =>
@@ -25,13 +36,15 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.SecurePolicy = builder.Environment.IsProduction()
         ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
 });
+
+// 2. Web API Controllers (No Razor Pages — pure JSON API)
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
-builder.Services.AddRazorPages(options => options.Conventions.AuthorizePage("/Dashboard"));
 
+// 3. Database (EF Core + SQL Server)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? builder.Configuration.GetConnectionString("RepairConnect");
 builder.Services.AddDbContext<RepairConnectDbContext>(options =>
@@ -39,6 +52,7 @@ builder.Services.AddDbContext<RepairConnectDbContext>(options =>
     if (!string.IsNullOrWhiteSpace(connectionString)) options.UseSqlServer(connectionString);
 });
 
+// 4. ASP.NET Core Identity + Cookie Authentication
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
 {
     options.User.RequireUniqueEmail = true;
@@ -61,16 +75,13 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.SecurePolicy = builder.Environment.IsProduction()
             ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-        options.LoginPath = "/Account";
-        options.AccessDeniedPath = "/Account";
-        options.ReturnUrlParameter = "returnUrl";
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
-        options.Events.OnRedirectToLogin = context => ApiOrPageRedirect(context, 401, "Authentication required.");
-        options.Events.OnRedirectToAccessDenied = context => ApiOrPageRedirect(context, 403, "Access denied.");
+        // Pure API: return 401/403 JSON instead of redirecting to HTML login pages
+        options.Events.OnRedirectToLogin = context => ApiJsonError(context, 401, "Authentication required.");
+        options.Events.OnRedirectToAccessDenied = context => ApiJsonError(context, 403, "Access denied.");
         options.Events.OnValidatePrincipal = async context =>
         {
-            // Revocation takes effect on the next request, including existing cookies.
             var idText = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
             var db = context.HttpContext.RequestServices.GetRequiredService<RepairConnectDbContext>();
             var user = int.TryParse(idText, out var id)
@@ -94,40 +105,48 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
             }
         };
     });
+
+// 5. Role-based Authorization Policies
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("ClientOnly", policy => policy.RequireRole("Client"));
-    options.AddPolicy("TechnicianOnly", policy => policy.RequireRole("Technician"));
+    options.AddPolicy("ClientOnly", policy => policy.RequireRole("Client", "Admin"));
+    options.AddPolicy("TechnicianOnly", policy => policy.RequireRole("Technician", "Admin"));
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
+
+// 6. Application Services (Business logic layer)
 builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 builder.Services.AddScoped<IAdminTechnicianService, AdminTechnicianService>();
+builder.Services.AddScoped<IAdminRepairService, AdminRepairService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddScoped<IAccountCreationService, AccountCreationService>();
 builder.Services.AddScoped<ITechnicianApplicationService, TechnicianApplicationService>();
 builder.Services.AddScoped<ITechnicianDocumentStorage, TechnicianDocumentStorage>();
+builder.Services.AddScoped<ITechnicianPhotoStorage, TechnicianPhotoStorage>();
+builder.Services.AddScoped<IRepairImageStorage, RepairImageStorage>();
 builder.Services.AddScoped<IServiceCategoryService, ServiceCategoryService>();
+
+// 7. Swagger API Documentation
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options => options.SwaggerDoc("v1", new OpenApiInfo
 {
-    Title = "RepairConnect API", Version = "v1"
+    Title = "RepairConnect Web API",
+    Version = "v1"
 }));
 
 var app = builder.Build();
+
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
     var failure = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>();
     logger.LogError(failure?.Error, "Request failed: {Path}", context.Request.Path);
-    if (context.Request.Path.StartsWithSegments("/api"))
-    {
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        await Results.Problem(statusCode: 500, title: "Service unavailable",
-            detail: "The service could not complete your request. Please try again.").ExecuteAsync(context);
-    }
-    else context.Response.Redirect("/Error");
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    await Results.Problem(statusCode: 500, title: "Service unavailable",
+        detail: "The service could not complete your request. Please try again.").ExecuteAsync(context);
 }));
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -146,41 +165,44 @@ if (app.Environment.IsDevelopment())
         app.Logger.LogError(exception, "Initial data could not be loaded. Check the database configuration and migrations.");
     }
 }
-else if (!app.Environment.IsEnvironment("Testing")) app.UseHsts();
+else if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
-app.UseRouting();
+var hasFrontend = app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists;
+if (hasFrontend)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapStaticAssets();
-app.MapRazorPages().WithStaticAssets();
 
-// Retain bookmarked links without adding more navigation destinations.
-app.MapGet("/Services", (HttpRequest request) => RedirectPreview(request, "/Explore"));
-app.MapGet("/Technicians", (HttpRequest request) => RedirectPreview(request, "/Explore"));
-app.MapGet("/Login", () => Results.Redirect("/Account"));
-app.MapGet("/Register", () => Results.Redirect("/Account?mode=access"));
-app.MapGet("/NewRequest", (HttpRequest request) => RedirectPreview(request, "/Explore"));
-app.MapGet("/Profile", () => Results.Redirect("/Dashboard"));
-app.MapGet("/ApplyTechnician", () => Results.Redirect("/Dashboard?panel=technician"));
-app.MapGet("/Privacy", () => Results.Redirect("/?privacy=1"));
+if (hasFrontend)
+{
+    // React handles browser routes. Unknown API paths and missing assets keep their HTTP errors.
+    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api(/|$)).*)}", "index.html");
+}
+else if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/", () => Results.Redirect("/swagger"));
+}
+
 app.Run();
 
-static IResult RedirectPreview(HttpRequest request, string destination)
+static Task ApiJsonError(RedirectContext<CookieAuthenticationOptions> context, int status, string message)
 {
-    var values = request.Query.Where(entry => entry.Key is "category" or "location" or "technician")
-        .ToDictionary(entry => entry.Key, entry => (string?)entry.Value.ToString());
-    return Results.Redirect(QueryHelpers.AddQueryString(destination, values));
-}
-static Task ApiOrPageRedirect(RedirectContext<CookieAuthenticationOptions> context, int status, string message)
-{
-    if (!context.Request.Path.StartsWithSegments("/api"))
-    {
-        context.Response.Redirect(context.RedirectUri);
-        return Task.CompletedTask;
-    }
     context.Response.StatusCode = status;
-    return context.Response.WriteAsJsonAsync(new { title = status == 401 ? "Unauthorized" : "Forbidden", status, detail = message });
+    return context.Response.WriteAsJsonAsync(new
+    {
+        title = status == 401 ? "Unauthorized" : "Forbidden",
+        status,
+        detail = message
+    });
 }
+
 public partial class Program { }

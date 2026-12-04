@@ -9,6 +9,7 @@ public sealed class TechnicianApplicationVm
     public int YearsOfExperience { get; set; }
     public string? Bio { get; set; }
     public string? Address { get; set; }
+    public string? ProfilePhotoUrl { get; set; }
     public VerificationStatus Status { get; set; }
     public AvailabilityStatus AvailabilityStatus { get; set; }
     public string? RejectionReason { get; set; }
