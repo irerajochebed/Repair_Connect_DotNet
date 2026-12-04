@@ -44,6 +44,17 @@ public sealed class RepairRequestsController(
             .OrderByDescending(r => r.Id)
             .ToListAsync(ct);
 
+        var approvedSkills = ApprovedSkills();
+        var applicants = await db.RepairApplications.AsNoTracking()
+            .Where(a => a.RepairRequest.ClientUserId == userId && a.RepairRequest.Status == RepairRequestStatus.Open)
+            .Where(a => approvedSkills.Any(c => c.TechnicianUserId == a.TechnicianId && c.CategoryId == a.RepairRequest.CategoryId))
+            .OrderBy(a => a.AppliedAt).ThenBy(a => a.TechnicianId)
+            .Select(a => new { a.RepairRequestId, Profile = new RepairApplicantVm(a.TechnicianId,
+                a.Technician.User.DisplayName, a.Technician.Specialization, a.Technician.YearsOfExperience,
+                a.Technician.Bio, a.Message, a.ProposedDate, a.ProposedTime) })
+            .ToListAsync(ct);
+        var applicantsByRepair = applicants.ToLookup(a => a.RepairRequestId, a => a.Profile);
+
         var result = items.Select(r =>
         {
             var booking = r.Bookings
@@ -64,10 +75,12 @@ public sealed class RepairRequestsController(
                 Status = r.Status,
                 ImageUrl = string.IsNullOrEmpty(r.ImagePath) ? null : $"/api/repair-requests/{r.Id}/image",
                 CreatedAt = r.CreatedAt,
+                Applicants = applicantsByRepair[r.Id].ToList(),
                 ActiveBooking = booking == null ? null : new ClientRepairBookingVm
                 {
                     Id = booking.Id,
                     TechnicianUserId = booking.TechnicianUserId,
+                    IsClientSelected = booking.IsClientSelected,
                     TechnicianName = booking.Technician.User.DisplayName,
                     TechnicianPhotoUrl = string.IsNullOrEmpty(booking.Technician.ProfilePhoto) ? null : $"/api/technicians/{booking.TechnicianUserId}/photo",
                     Status = booking.Status,
@@ -94,11 +107,13 @@ public sealed class RepairRequestsController(
     public async Task<IActionResult> GetBoard(CancellationToken ct)
     {
         var userId = CurrentUserId;
-        var eligibleIds = await db.TechnicianCategories.AsNoTracking()
-            .Where(c => c.TechnicianUserId == userId && c.ReviewStatus == null && c.Technician.Status == VerificationStatus.Approved)
+        var eligibleIds = await ApprovedSkills()
+            .Where(c => c.TechnicianUserId == userId)
             .Select(c => c.CategoryId)
             .ToListAsync(ct);
         var eligibleSet = eligibleIds.ToHashSet();
+        var appliedIds = (await db.RepairApplications.Where(a => a.TechnicianId == userId &&
+            a.RepairRequest.Status == RepairRequestStatus.Open).Select(a => a.RepairRequestId).ToListAsync(ct)).ToHashSet();
 
         var isCurrentlyWorking = await db.Bookings.AsNoTracking()
             .AnyAsync(b => b.TechnicianUserId == userId && b.Status == BookingStatus.InProgress, ct);
@@ -118,6 +133,7 @@ public sealed class RepairRequestsController(
 
         var available = await db.RepairRequests.AsNoTracking().Include(r => r.Category)
             .Where(r => r.Status == RepairRequestStatus.Open && r.ClientUserId != userId &&
+                        !r.Bookings.Any(b => b.IsClientSelected && b.Status == BookingStatus.Pending) &&
                         !pendingRequestIds.Contains(r.Id) && !declinedRequestIds.Contains(r.Id))
             .OrderByDescending(r => r.Id)
             .ToListAsync(ct);
@@ -138,8 +154,11 @@ public sealed class RepairRequestsController(
                 PreferredDate = b.RepairRequest.PreferredDate,
                 PreferredTime = b.RepairRequest.PreferredTime,
                 ImageUrl = string.IsNullOrEmpty(b.RepairRequest.ImagePath) ? null : $"/api/repair-requests/{b.RepairRequest.Id}/image",
-                IsEligible = true,
-                IsAdminAssignment = true,
+                IsEligible = eligibleSet.Contains(b.RepairRequest.CategoryId),
+                HasApplied = appliedIds.Contains(b.RepairRequestId),
+                IsAdminAssignment = !b.IsClientSelected,
+                IsClientSelected = b.IsClientSelected,
+                AssignedScheduledTime = b.ScheduledDate.HasValue ? TimeOnly.FromDateTime(b.ScheduledDate.Value) : b.RepairRequest.PreferredTime,
                 ClientName = b.RepairRequest.Client.DisplayName,
                 AssignedScheduledDate = b.ScheduledDate.HasValue ? DateOnly.FromDateTime(b.ScheduledDate.Value) : b.RepairRequest.PreferredDate,
                 AdminNote = b.ResponseNote
@@ -159,6 +178,7 @@ public sealed class RepairRequestsController(
                     PreferredDate = r.PreferredDate,
                     PreferredTime = r.PreferredTime,
                     ImageUrl = string.IsNullOrEmpty(r.ImagePath) ? null : $"/api/repair-requests/{r.Id}/image",
+                    HasApplied = appliedIds.Contains(r.Id),
                     IsEligible = isEligible,
                     IsAdminAssignment = false
                 };
@@ -177,7 +197,8 @@ public sealed class RepairRequestsController(
             .Include(b => b.RepairRequest).ThenInclude(r => r.Category)
             .Include(b => b.RepairRequest).ThenInclude(r => r.Client)
             .Include(b => b.Review)
-            .Where(b => b.TechnicianUserId == userId && b.Status != BookingStatus.Cancelled)
+            .Where(b => b.TechnicianUserId == userId && b.Status != BookingStatus.Cancelled &&
+                b.Status != BookingStatus.Pending && b.Status != BookingStatus.Declined)
             .OrderByDescending(b => b.Id)
             .ToListAsync(ct);
 
@@ -383,6 +404,7 @@ public sealed class RepairRequestsController(
                     {
                         RepairRequestId = req.Id,
                         TechnicianUserId = selectedTechnician.UserId,
+                        IsClientSelected = true,
                         Status = BookingStatus.Pending,
                         ScheduledDate = scheduled,
                         AssignedAt = DateTime.UtcNow
@@ -443,100 +465,129 @@ public sealed class RepairRequestsController(
         return File(stored.Content, stored.ContentType);
     }
 
+    public sealed record ApplyInput(DateOnly? ProposedDate, [StringLength(1000)] string? Message, TimeOnly? ProposedTime = null);
+
+    private Task<bool> IsWorking(int technicianId, CancellationToken ct) =>
+        db.Bookings.AnyAsync(b => b.TechnicianUserId == technicianId && b.Status == BookingStatus.InProgress, ct);
+
     public sealed record AcceptInput(DateOnly? ScheduledDate = null, TimeOnly? ScheduledTime = null, [StringLength(1000)] string? Note = null);
 
     [HttpPost("{id:int}/accept")]
     [Authorize(Policy = "TechnicianOnly")]
-    public async Task<IActionResult> Accept(int id, AcceptInput input, CancellationToken ct)
+    public async Task<IActionResult> ConfirmInvitation(int id, AcceptInput input, CancellationToken ct)
     {
-        if (input.ScheduledDate.HasValue && input.ScheduledDate.Value < DateOnly.FromDateTime(DateTime.Today))
-            return BadRequest(new { detail = "Scheduled date must not be in the past." });
-
         var technicianId = CurrentUserId;
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var booking = await db.Bookings.Include(b => b.RepairRequest).SingleOrDefaultAsync(b =>
+            b.RepairRequestId == id && b.TechnicianUserId == technicianId && b.IsClientSelected &&
+            b.Status == BookingStatus.Pending && b.RepairRequest.Status == RepairRequestStatus.Open, ct);
+        if (booking == null) return Conflict(new { detail = "Only the technician chosen by the client can confirm this invitation." });
+        if (await IsWorking(technicianId, ct) || !await ApprovedSkills().AnyAsync(c =>
+            c.TechnicianUserId == technicianId && c.CategoryId == booking.RepairRequest.CategoryId, ct))
+            return Conflict(new { detail = "You are unavailable for this repair." });
 
-        // Rule: If technician is currently working on an active InProgress repair, they cannot take another service!
-        var isAlreadyWorking = await db.Bookings.AnyAsync(b => b.TechnicianUserId == technicianId && b.Status == BookingStatus.InProgress, ct);
-        if (isAlreadyWorking)
-            return Conflict(new { detail = "You are currently working on an active repair and cannot take another service until it is completed." });
-
-        var repair = await db.RepairRequests
-            .Include(r => r.Bookings)
-            .FirstOrDefaultAsync(r => r.Id == id && r.ClientUserId != technicianId && r.Status == RepairRequestStatus.Open, ct);
-
-        if (repair == null)
-            return Conflict(new { detail = "This request is no longer available to you." });
-
-        var isApprovedForCategory = await db.TechnicianCategories.AnyAsync(c =>
-            c.TechnicianUserId == technicianId &&
-            c.CategoryId == repair.CategoryId &&
-            c.ReviewStatus == null &&
-            c.Technician.Status == VerificationStatus.Approved, ct);
-
-        if (!isApprovedForCategory)
-            return Conflict(new { detail = "This request is no longer available to you." });
-
-        var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
-        var effectiveDate = input.ScheduledDate ?? repair.PreferredDate;
-        var effectiveTime = input.ScheduledTime ?? repair.PreferredTime ?? TimeOnly.MinValue;
-        DateTime? scheduled = effectiveDate?.ToDateTime(effectiveTime);
-
-        var existingPending = repair.Bookings.FirstOrDefault(b => b.Status == BookingStatus.Pending);
-        if (existingPending != null && existingPending.TechnicianUserId == technicianId)
-        {
-            existingPending.Status = BookingStatus.Accepted;
-            existingPending.AssignedAt ??= DateTime.UtcNow;
-            existingPending.ScheduledDate = scheduled ?? existingPending.ScheduledDate;
-            if (note != null) existingPending.ResponseNote = note;
-        }
-        else
-        {
-            if (existingPending != null)
-            {
-                existingPending.Status = BookingStatus.Cancelled;
-                existingPending.EndedAt = DateTime.UtcNow;
-                await db.SaveChangesAsync(ct);
-            }
-
-            db.Bookings.Add(new Booking
-            {
-                RepairRequestId = id,
-                TechnicianUserId = technicianId,
-                Status = BookingStatus.Accepted,
-                AssignedAt = DateTime.UtcNow,
-                ScheduledDate = scheduled,
-                ResponseNote = note
-            });
-        }
-
-        repair.Status = RepairRequestStatus.Booked;
-
-        var techAlerts = await db.Notifications
-            .Where(n => n.UserId == technicianId && !n.IsRead && n.Link != null && n.Link.Contains($"#request-{id}"))
-            .ToListAsync(ct);
-        foreach (var alert in techAlerts) alert.IsRead = true;
-
+        var scheduled = booking.ScheduledDate;
+        var date = input.ScheduledDate ?? (scheduled.HasValue ? DateOnly.FromDateTime(scheduled.Value) : booking.RepairRequest.PreferredDate);
+        var time = input.ScheduledTime ?? (scheduled.HasValue ? TimeOnly.FromDateTime(scheduled.Value) : booking.RepairRequest.PreferredTime);
+        if (date < DateOnly.FromDateTime(DateTime.Today) || (date == null && time != null))
+            return BadRequest(new { detail = "Choose a current or future date for the appointment." });
+        booking.ScheduledDate = date?.ToDateTime(time ?? TimeOnly.MinValue);
+        booking.Status = BookingStatus.Accepted;
+        if (!string.IsNullOrWhiteSpace(input.Note)) booking.ResponseNote = input.Note.Trim();
+        booking.RepairRequest.Status = RepairRequestStatus.Booked;
         await db.SaveChangesAsync(ct);
+        await notificationService.CreateNotificationAsync(booking.RepairRequest.ClientUserId, "Repair Request Accepted",
+            $"Your selected technician confirmed '{booking.RepairRequest.Title}'.", $"/dashboard?panel=personal#request-{id}", ct);
         await transaction.CommitAsync(ct);
+        return NoContent();
+    }
 
-        var techName = await db.Users.AsNoTracking()
-            .Where(u => u.Id == technicianId)
-            .Select(u => u.DisplayName)
-            .FirstOrDefaultAsync(ct) ?? "A technician";
+    private IQueryable<TechnicianCategory> ApprovedSkills() =>
+        db.TechnicianCategories.Where(c => c.ReviewStatus == null &&
+            c.Technician.Status == VerificationStatus.Approved && c.Technician.User.Status == UserStatus.Active);
 
-        var finalDate = scheduled ?? existingPending?.ScheduledDate;
-        var dateSuffix = finalDate.HasValue
-            ? $" for {finalDate.Value:dd MMM yyyy}" + (finalDate.Value.TimeOfDay != TimeSpan.Zero ? $" at {finalDate.Value:HH:mm}" : "")
-            : string.Empty;
-        var noteSuffix = note != null ? $" Message: \"{note}\"" : string.Empty;
+    [HttpPost("{id:int}/applications")]
+    [Authorize(Policy = "TechnicianOnly")]
+    public async Task<IActionResult> Apply(int id, ApplyInput input, CancellationToken ct)
+    {
+        if (input.ProposedDate < DateOnly.FromDateTime(DateTime.Today) || (input.ProposedTime != null && input.ProposedDate == null))
+            return BadRequest(new { detail = "Choose today or a future service date." });
 
-        await notificationService.CreateNotificationAsync(
-            repair.ClientUserId,
-            "Repair Request Accepted",
-            $"{techName} confirmed availability and accepted your repair request '{repair.Title}'{dateSuffix}.{noteSuffix}",
-            $"/Dashboard?panel=personal#request-{id}",
-            ct);
+        var technicianId = CurrentUserId;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serialize applications and client selection on this open request, including duplicate submissions.
+        var open = await db.RepairRequests.Where(r => r.Id == id && r.ClientUserId != technicianId &&
+            r.Status == RepairRequestStatus.Open && !r.Bookings.Any(b => b.Status == BookingStatus.Pending && b.IsClientSelected)).ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.Status, RepairRequestStatus.Open), ct);
+        if (open == 0) return Conflict(new { detail = "This repair is unavailable to you." });
 
+        var repair = await db.RepairRequests.Where(r => r.Id == id)
+            .Select(r => new { r.Title, r.ClientUserId, r.CategoryId }).SingleAsync(ct);
+        if (!await ApprovedSkills().AnyAsync(c => c.TechnicianUserId == technicianId && c.CategoryId == repair.CategoryId, ct))
+            return Conflict(new { detail = "This category needs approval before you can apply." });
+
+        if (await IsWorking(technicianId, ct))
+            return Conflict(new { detail = "Complete your current repair before applying for another." });
+
+        if (await db.RepairApplications.AnyAsync(a => a.RepairRequestId == id && a.TechnicianId == technicianId, ct))
+            return Conflict(new { detail = "You already applied for this repair." });
+
+        db.RepairApplications.Add(new RepairApplication
+        {
+            RepairRequestId = id, TechnicianId = technicianId, ProposedDate = input.ProposedDate, ProposedTime = input.ProposedTime,
+            Message = input.Message?.Trim()
+        });
+        await db.SaveChangesAsync(ct);
+        await notificationService.CreateNotificationAsync(repair.ClientUserId, "New repair applicant",
+            $"A technician applied for '{repair.Title}'. View their profile in My requests.",
+            $"/dashboard?panel=personal#request-{id}", ct);
+        await transaction.CommitAsync(ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:int}/applications/{technicianId:int}/select")]
+    [Authorize(Policy = "ClientOnly")]
+    public async Task<IActionResult> SelectTechnician(int id, int technicianId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        // Claim the open request atomically. Any later validation failure rolls this back.
+        var claimed = await db.RepairRequests.Where(r => r.Id == id && r.ClientUserId == CurrentUserId &&
+            r.Status == RepairRequestStatus.Open && !r.Bookings.Any(b => b.Status == BookingStatus.Pending && b.IsClientSelected)).ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.Status, RepairRequestStatus.Booked), ct);
+        if (claimed == 0) return Conflict(new { detail = "This request is unavailable for selection." });
+
+        var application = await db.RepairApplications.Include(a => a.RepairRequest)
+            .SingleOrDefaultAsync(a => a.RepairRequestId == id && a.TechnicianId == technicianId, ct);
+        if (application == null) return NotFound();
+        if (await IsWorking(technicianId, ct)) return Conflict(new { detail = "This technician is working on another repair." });
+        if (!await ApprovedSkills().AnyAsync(c => c.TechnicianUserId == technicianId && c.CategoryId == application.RepairRequest.CategoryId, ct))
+            return Conflict(new { detail = "This technician is no longer approved for this repair." });
+
+        // A pending admin invitation can be superseded by the owner's choice.
+        var now = DateTime.UtcNow;
+        await db.Bookings.Where(b => b.RepairRequestId == id && b.Status == BookingStatus.Pending)
+            .ExecuteUpdateAsync(set => set.SetProperty(b => b.Status, BookingStatus.Cancelled)
+                .SetProperty(b => b.EndedAt, now), ct);
+        db.Bookings.Add(new Booking
+        {
+            RepairRequestId = id, TechnicianUserId = technicianId, Status = BookingStatus.Accepted,
+            AssignedAt = now, ScheduledDate = (application.ProposedDate ?? application.RepairRequest.PreferredDate)?.ToDateTime(
+                application.ProposedTime ?? application.RepairRequest.PreferredTime ?? TimeOnly.MinValue),
+            ResponseNote = application.Message
+        });
+        var otherApplicants = await db.RepairApplications.Where(a => a.RepairRequestId == id && a.TechnicianId != technicianId)
+            .Select(a => a.TechnicianId).ToListAsync(ct);
+        db.Notifications.AddRange(otherApplicants.Select(userId => new Notification
+        {
+            UserId = userId, Title = "Repair filled",
+            Message = $"The client chose another technician for '{application.RepairRequest.Title}'.",
+            Link = "/dashboard?panel=board"
+        }));
+        await db.SaveChangesAsync(ct);
+        await notificationService.CreateNotificationAsync(technicianId, "Selected for a repair",
+            $"The client chose you for '{application.RepairRequest.Title}'. View it in My jobs.",
+            "/dashboard?panel=jobs", ct);
+        await transaction.CommitAsync(ct);
         return NoContent();
     }
 
@@ -555,6 +606,9 @@ public sealed class RepairRequestsController(
 
         if (repair == null)
             return Conflict(new { detail = "This request is no longer open." });
+
+        if (await db.RepairApplications.AnyAsync(a => a.RepairRequestId == id && a.TechnicianId == technicianId, ct))
+            return Conflict(new { detail = "You have already applied for this repair." });
 
         var pendingAssignment = repair.Bookings.FirstOrDefault(b => b.TechnicianUserId == technicianId && b.Status == BookingStatus.Pending);
         var isApprovedForCategory = await db.TechnicianCategories.AnyAsync(c =>
@@ -606,7 +660,7 @@ public sealed class RepairRequestsController(
             await notificationService.CreateNotificationAsync(
                 repair.ClientUserId,
                 "Technician Unavailable",
-                $"{techName} declined '{repair.Title}'.{reasonText} Another technician can accept or an admin will assist.",
+                $"{techName} declined '{repair.Title}'.{reasonText} Other technicians can now apply.",
                 $"/Dashboard?panel=personal#request-{id}",
                 ct);
 

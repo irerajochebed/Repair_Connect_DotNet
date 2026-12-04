@@ -76,6 +76,7 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                 Bookings = r.Bookings.OrderByDescending(b => b.Id).Select(b => new
                 {
                     b.Status,
+                    b.IsClientSelected,
                     TechnicianName = b.Technician.User.DisplayName,
                     ReviewRating = b.Review != null ? (int?)b.Review.Rating : null
                 }).ToList()
@@ -88,7 +89,7 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             var declinedCount = r.Bookings.Count(b => b.Status == BookingStatus.Declined);
             var reviewRating = activeBooking?.ReviewRating;
 
-            var stage = ComputeLifecycleStage(r.Status, activeBooking?.Status, reviewRating.HasValue);
+            var stage = ComputeLifecycleStage(r.Status, activeBooking?.Status, activeBooking?.IsClientSelected == true, reviewRating.HasValue);
 
             return new AdminRepairRowVm
             {
@@ -242,7 +243,7 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             .FirstOrDefault(b => b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Declined);
 
         var review = activeBooking?.Review;
-        var stage = ComputeLifecycleStage(repair.Status, activeBooking?.Status, review != null);
+        var stage = ComputeLifecycleStage(repair.Status, activeBooking?.Status, activeBooking?.IsClientSelected == true, review != null);
 
         var timeline = BuildTimeline(repair, activeBooking, review);
 
@@ -360,6 +361,8 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
         var trimmedNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
 
         var existingPending = repair.Bookings.FirstOrDefault(b => b.Status == BookingStatus.Pending);
+        if (existingPending?.IsClientSelected == true)
+            return ServiceResult.Failure("The client already invited a technician for this repair.", ServiceErrorType.Conflict);
         if (existingPending != null && existingPending.TechnicianUserId == technician.UserId)
         {
             existingPending.ScheduledDate = scheduledDate;
@@ -410,21 +413,22 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
         await notificationService.CreateNotificationAsync(
             technician.UserId,
             "Repair Assignment Request",
-            $"Admin matched you to '{repair.Title}' ({repair.Category.Name}) in {repair.ServiceLocation}{datePart}.{notePart} Please confirm availability on your Repair board.",
+            $"Admin matched you to '{repair.Title}' ({repair.Category.Name}) in {repair.ServiceLocation}{datePart}.{notePart} Apply on your Repair board if you would like the client to consider you.",
             $"/Dashboard?panel=board#request-{repair.Id}",
             cancellationToken);
 
         return ServiceResult.Success();
     }
 
-    private static string ComputeLifecycleStage(RepairRequestStatus reqStatus, BookingStatus? bookingStatus, bool hasReview)
+    private static string ComputeLifecycleStage(RepairRequestStatus reqStatus, BookingStatus? bookingStatus, bool clientSelected, bool hasReview)
     {
         if (reqStatus == RepairRequestStatus.Cancelled) return "Cancelled";
         if (reqStatus == RepairRequestStatus.Completed || bookingStatus == BookingStatus.Completed)
             return hasReview ? "Completed & Reviewed" : "Completed (Awaiting Feedback)";
         if (bookingStatus == BookingStatus.InProgress) return "In Progress";
         if (bookingStatus == BookingStatus.Accepted) return "Scheduled (Confirmed)";
-        if (bookingStatus == BookingStatus.Pending) return "Awaiting Technician Confirmation";
+        if (bookingStatus == BookingStatus.Pending)
+            return clientSelected ? "Awaiting Technician Confirmation" : "Technician Invited to Apply";
         return "Posted (Awaiting Technician)";
     }
 
@@ -465,7 +469,12 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                     ? (booking!.ScheduledDate.HasValue
                         ? $"Confirmed for {booking.ScheduledDate.Value:dd MMM yyyy}" + (booking.ScheduledDate.Value.TimeOfDay != TimeSpan.Zero ? $" at {booking.ScheduledDate.Value:HH:mm}" : "")
                         : "Availability confirmed.")
-                    : (booking?.Status == BookingStatus.Pending ? "Awaiting technician confirmation." : "Pending.")
+                    : booking switch
+                    {
+                        { Status: BookingStatus.Pending, IsClientSelected: true } => "Awaiting technician confirmation.",
+                        { Status: BookingStatus.Pending } => "Awaiting application and client selection.",
+                        _ => "Pending."
+                    }
             },
             new()
             {

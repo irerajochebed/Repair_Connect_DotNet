@@ -1,6 +1,6 @@
 # RepairConnect
 
-RepairConnect is a group project for connecting clients who need repair services with technicians who can help. A client submits a repair request, a technician can accept and complete the booking, and the client can track its progress.
+RepairConnect is a group project for connecting clients who need repair services with technicians who can help. A client submits a repair request, technicians apply, the client chooses one, and the selected technician completes the booking, and the client can track its progress.
 
 ## Contents
 
@@ -18,7 +18,7 @@ RepairConnect is a group project for connecting clients who need repair services
 | --- | --- |
 | Web app | ASP.NET Core Razor Pages targeting .NET 10, with a Bootstrap 5 frontend across four main pages: Home, Find Help, Account, My Workspace |
 | Database schema | Seven C# models, a SQL Server database context, and the `InitialCreate` migration |
-| User features | Client sign-up and sign-in/logout, same-account technician applications with private supporting documents, administrator review and enum role grants, user status management, and full service-category management. Clients can submit repair requests and track assigned jobs through completion. Approved technicians accept matching requests and update job progress. |
+| User features | Client sign-up and sign-in/logout, same-account technician applications with private supporting documents, administrator review and enum role grants, user status management, and full service-category management. Clients can submit repair requests and track assigned jobs through completion. Approved technicians apply to matching requests. The client compares applicants and chooses who gets the booking. |
 | Stored procedures | Planned for backend operations if the team adopts the stored-procedure approach |
 | Deployment | This README describes the team workflow. The repository has no deployment pipeline yet. |
 
@@ -121,7 +121,7 @@ A teammate who receives the SQL file can run it in SSMS without the EF command-l
 
 One account can hold both the Client and Technician roles. Technicians’ IDs in the document, category, and booking tables reference `TechnicianProfiles.UserId`, which is their account ID. The database enforces at most one active booking per request through a unique index covering the `Pending`, `Accepted`, and `InProgress` statuses.
 
-Technicians can accept repair requests submitted by other clients.
+Technicians apply to other clients’ posted repairs from the Repair board. In My requests, the client compares applicants’ profiles, experience and proposed dates. Choosing an applicant creates a booking in the selected technician’s My jobs.
 
 ### Where to work in the project
 

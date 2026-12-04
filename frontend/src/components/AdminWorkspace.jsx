@@ -222,7 +222,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
         scheduledDate: preferredDate || null,
         note: assignNotes[technicianUserId]?.trim() || null,
       });
-      showToast('Technician assigned and notified.');
+      showToast('Invitation sent to the technician.');
       await Promise.all([openRepairModal(repairId), loadRepairs(), loadMetrics(), onReloadNotifications()]);
     } catch (err) {
       setRepairDetailError(err.message);
@@ -579,7 +579,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                         {r.preferredTime && <span className="admin-secondary">{String(r.preferredTime).slice(0, 5)}</span>}
                       </td>
                       <td>
-                        <StatusBadge value={r.status === 'Completed' ? 'Approved' : r.status === 'Open' ? 'Pending' : r.status} />
+                        <StatusBadge value={r.status} />
                         <span className="admin-secondary">
                           {r.lifecycleStage}
                           {r.assignedTechnicianName ? ` · ${r.assignedTechnicianName}` : ''}
@@ -821,7 +821,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                             disabled={busy}
                             onClick={() => handleAssignTech(repairDetail.id, t.userId, repairDetail.preferredDate)}
                           >
-                            {t.hasDeclinedThisRequest ? 'Re-assign & notify' : 'Assign & notify'}
+                            {t.hasDeclinedThisRequest ? 'Invite again' : 'Invite technician'}
                           </button>
                         </div>
                       )}

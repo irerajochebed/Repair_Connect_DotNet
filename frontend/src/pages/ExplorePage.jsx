@@ -257,7 +257,7 @@ export default function ExplorePage() {
                 className="form-control"
                 required
                 maxLength={4000}
-                rows={3}
+                rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -411,7 +411,7 @@ export default function ExplorePage() {
             )}
 
             <label>
-              Photo of what needs repair <span className="optional">(optional)</span>
+              <span>Repair photo <span className="optional">(optional)</span></span>
               <input
                 className="form-control"
                 type="file"
@@ -419,7 +419,7 @@ export default function ExplorePage() {
                 onChange={(e) => setImageFile(e.target.files?.[0] || null)}
               />
               <small className="field-hint">
-                Upload a PNG, JPG, JPEG, or WEBP photo (max 5 MB) to help the technician see the issue.
+                PNG, JPEG or WebP, up to 5 MB.
               </small>
             </label>
 

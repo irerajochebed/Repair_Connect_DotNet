@@ -13,6 +13,7 @@ public sealed class ReviewSummaryVm
 public sealed class ClientRepairBookingVm
 {
     public int Id { get; set; }
+    public bool IsClientSelected { get; set; }
     public int TechnicianUserId { get; set; }
     public string TechnicianName { get; set; } = string.Empty;
     public string? TechnicianPhotoUrl { get; set; }
@@ -23,6 +24,9 @@ public sealed class ClientRepairBookingVm
     public string? ResponseNote { get; set; }
     public ReviewSummaryVm? Review { get; set; }
 }
+
+public sealed record RepairApplicantVm(int TechnicianId, string Name, string Specialization, int YearsOfExperience,
+    string? Bio, string? Message, DateOnly? ProposedDate, TimeOnly? ProposedTime);
 
 public sealed class ClientRepairRequestVm
 {
@@ -38,6 +42,7 @@ public sealed class ClientRepairRequestVm
     public RepairRequestStatus Status { get; set; }
     public string? ImageUrl { get; set; }
     public DateTime CreatedAt { get; set; }
+    public List<RepairApplicantVm> Applicants { get; set; } = [];
     public ClientRepairBookingVm? ActiveBooking { get; set; }
 }
 
@@ -53,7 +58,10 @@ public sealed class OpenRepairCardVm
     public DateOnly? PreferredDate { get; set; }
     public TimeOnly? PreferredTime { get; set; }
     public string? ImageUrl { get; set; }
+    public bool HasApplied { get; set; }
     public bool IsEligible { get; set; }
+    public bool IsClientSelected { get; set; }
+    public TimeOnly? AssignedScheduledTime { get; set; }
     public bool IsAdminAssignment { get; set; }
     public string? ClientName { get; set; }
     public DateOnly? AssignedScheduledDate { get; set; }

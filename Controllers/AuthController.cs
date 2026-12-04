@@ -15,7 +15,7 @@ namespace RepairConnect.Controllers;
 [ApiController]
 [Route("api/auth")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-[IgnoreAntiforgeryToken] // Auth endpoints use credentials, not CSRF tokens
+[ServiceFilter(typeof(ApiAntiforgeryFilter))]
 public class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;

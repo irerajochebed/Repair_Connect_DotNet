@@ -109,6 +109,9 @@ namespace RepairConnect.Data.Migrations
                     b.Property<DateTime?>("EndedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("IsClientSelected")
+                        .HasColumnType("bit");
+
                     b.Property<int>("RepairRequestId")
                         .HasColumnType("int");
 
@@ -187,6 +190,34 @@ namespace RepairConnect.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Notifications", (string)null);
+                });
+
+            modelBuilder.Entity("RepairConnect.Models.RepairApplication", b =>
+                {
+                    b.Property<int>("RepairRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TechnicianId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AppliedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateOnly?>("ProposedDate")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly?>("ProposedTime")
+                        .HasColumnType("time");
+
+                    b.HasKey("RepairRequestId", "TechnicianId");
+
+                    b.HasIndex("TechnicianId");
+
+                    b.ToTable("RepairApplications");
                 });
 
             modelBuilder.Entity("RepairConnect.Models.RepairRequest", b =>
@@ -469,6 +500,25 @@ namespace RepairConnect.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("RepairConnect.Models.RepairApplication", b =>
+                {
+                    b.HasOne("RepairConnect.Models.RepairRequest", "RepairRequest")
+                        .WithMany()
+                        .HasForeignKey("RepairRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RepairConnect.Models.TechnicianProfile", "Technician")
+                        .WithMany()
+                        .HasForeignKey("TechnicianId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RepairRequest");
+
+                    b.Navigation("Technician");
                 });
 
             modelBuilder.Entity("RepairConnect.Models.RepairRequest", b =>
