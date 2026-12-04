@@ -26,9 +26,8 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             .AsNoTracking()
             .Include(r => r.Category)
             .Include(r => r.Client)
-            .Include(r => r.Bookings)
-                .ThenInclude(b => b.Technician)
-                    .ThenInclude(t => t.User)
+            .Include(r => r.Bookings).ThenInclude(b => b.Technician).ThenInclude(t => t.User)
+            .Include(r => r.Bookings).ThenInclude(b => b.Review)
             .AsQueryable();
 
         if (status.HasValue)
@@ -70,13 +69,15 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                 r.ServiceLocation,
                 r.Urgency,
                 r.PreferredDate,
+                r.PreferredTime,
                 r.Status,
                 r.ImagePath,
                 r.CreatedAt,
                 Bookings = r.Bookings.OrderByDescending(b => b.Id).Select(b => new
                 {
                     b.Status,
-                    TechnicianName = b.Technician.User.DisplayName
+                    TechnicianName = b.Technician.User.DisplayName,
+                    ReviewRating = b.Review != null ? (int?)b.Review.Rating : null
                 }).ToList()
             })
             .ToListAsync(cancellationToken);
@@ -85,6 +86,10 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
         {
             var activeBooking = r.Bookings.FirstOrDefault(b => b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Declined);
             var declinedCount = r.Bookings.Count(b => b.Status == BookingStatus.Declined);
+            var reviewRating = activeBooking?.ReviewRating;
+
+            var stage = ComputeLifecycleStage(r.Status, activeBooking?.Status, reviewRating.HasValue);
+
             return new AdminRepairRowVm
             {
                 Id = r.Id,
@@ -96,12 +101,15 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                 ServiceLocation = r.ServiceLocation,
                 Urgency = r.Urgency,
                 PreferredDate = r.PreferredDate,
+                PreferredTime = r.PreferredTime,
                 Status = r.Status,
+                LifecycleStage = stage,
                 HasImage = !string.IsNullOrEmpty(r.ImagePath),
                 ImageUrl = !string.IsNullOrEmpty(r.ImagePath) ? $"/api/repair-requests/{r.Id}/image" : null,
                 AssignedTechnicianName = activeBooking?.TechnicianName,
                 BookingStatus = activeBooking?.Status,
                 DeclinedCount = declinedCount,
+                ReviewRating = reviewRating,
                 CreatedAt = r.CreatedAt
             };
         }).ToList();
@@ -118,9 +126,8 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             .AsNoTracking()
             .Include(r => r.Category)
             .Include(r => r.Client)
-            .Include(r => r.Bookings)
-                .ThenInclude(b => b.Technician)
-                    .ThenInclude(t => t.User)
+            .Include(r => r.Bookings).ThenInclude(b => b.Technician).ThenInclude(t => t.User)
+            .Include(r => r.Bookings).ThenInclude(b => b.Review)
             .FirstOrDefaultAsync(r => r.Id == repairRequestId, cancellationToken);
 
         if (repair == null)
@@ -131,10 +138,8 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
         var technicians = await context.TechnicianProfiles
             .AsNoTracking()
             .Include(tp => tp.User)
-            .Include(tp => tp.Categories)
-                .ThenInclude(tc => tc.Category)
-            .Include(tp => tp.Bookings)
-                .ThenInclude(b => b.RepairRequest)
+            .Include(tp => tp.Categories).ThenInclude(tc => tc.Category)
+            .Include(tp => tp.Bookings).ThenInclude(b => b.RepairRequest)
             .Where(tp => tp.Status == VerificationStatus.Approved && tp.User.Status == UserStatus.Active && tp.UserId != repair.ClientUserId)
             .ToListAsync(cancellationToken);
 
@@ -154,23 +159,38 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                 .Where(b => b.Status is BookingStatus.Pending or BookingStatus.Accepted or BookingStatus.InProgress)
                 .ToList();
 
+            var isCurrentlyWorking = activeBookings.Any(b => b.Status == BookingStatus.InProgress);
             var inProgressOrAcceptedCount = activeBookings.Count(b => b.Status is BookingStatus.Accepted or BookingStatus.InProgress);
 
             var hasDateConflict = targetDate.HasValue && activeBookings.Any(b =>
-                b.RepairRequestId != repair.Id &&
-                ((b.ScheduledDate.HasValue && b.ScheduledDate.Value.Date == targetDate.Value) ||
-                 (!b.ScheduledDate.HasValue && b.RepairRequest.PreferredDate == repair.PreferredDate)));
+            {
+                if (b.RepairRequestId == repair.Id) return false;
+                var bDate = b.ScheduledDate?.Date ?? b.RepairRequest.PreferredDate?.ToDateTime(TimeOnly.MinValue).Date;
+                if (bDate != targetDate.Value) return false;
+                if (repair.PreferredTime.HasValue && b.ScheduledDate.HasValue && b.ScheduledDate.Value.TimeOfDay != TimeSpan.Zero)
+                {
+                    var bTime = TimeOnly.FromDateTime(b.ScheduledDate.Value);
+                    return Math.Abs((bTime.ToTimeSpan() - repair.PreferredTime.Value.ToTimeSpan()).TotalMinutes) < 120;
+                }
+                return true;
+            });
 
-            var isRecommended = matchesSkill && !hasDeclined && !hasDateConflict && tp.AvailabilityStatus == AvailabilityStatus.Available;
+            var isRecommended = matchesSkill && !hasDeclined && !isCurrentlyWorking && !hasDateConflict && tp.AvailabilityStatus == AvailabilityStatus.Available;
 
             string summary;
-            if (hasDeclined)
+            if (isCurrentlyWorking)
+            {
+                summary = "Currently working on another job";
+            }
+            else if (hasDeclined)
             {
                 summary = "Declined this request";
             }
             else if (hasDateConflict && repair.PreferredDate.HasValue)
             {
-                summary = $"Booked on {repair.PreferredDate.Value:dd MMM yyyy}";
+                summary = repair.PreferredTime.HasValue
+                    ? $"Booked on {repair.PreferredDate.Value:dd MMM yyyy} around {repair.PreferredTime.Value:HH:mm}"
+                    : $"Booked on {repair.PreferredDate.Value:dd MMM yyyy}";
             }
             else if (tp.AvailabilityStatus != AvailabilityStatus.Available)
             {
@@ -178,7 +198,9 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             }
             else if (repair.PreferredDate.HasValue)
             {
-                summary = $"Available on {repair.PreferredDate.Value:dd MMM yyyy}";
+                summary = repair.PreferredTime.HasValue
+                    ? $"Available on {repair.PreferredDate.Value:dd MMM yyyy} at {repair.PreferredTime.Value:HH:mm}"
+                    : $"Available on {repair.PreferredDate.Value:dd MMM yyyy}";
             }
             else
             {
@@ -191,13 +213,15 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                 DisplayName = tp.User.DisplayName,
                 Email = tp.User.Email ?? string.Empty,
                 PhoneNumber = tp.User.PhoneNumber,
+                ProfilePhotoUrl = string.IsNullOrEmpty(tp.ProfilePhoto) ? null : $"/api/technicians/{tp.UserId}/photo",
                 Specialization = tp.Specialization,
                 YearsOfExperience = tp.YearsOfExperience,
                 Address = tp.Address ?? tp.User.Address,
-                AvailabilityStatus = tp.AvailabilityStatus,
+                AvailabilityStatus = isCurrentlyWorking ? AvailabilityStatus.Busy : tp.AvailabilityStatus,
                 MatchesSkill = matchesSkill,
                 ApprovedCategories = approvedCategories,
                 ActiveBookingCount = inProgressOrAcceptedCount,
+                IsCurrentlyWorking = isCurrentlyWorking,
                 HasDateConflict = hasDateConflict,
                 HasDeclinedThisRequest = hasDeclined,
                 IsRecommended = isRecommended,
@@ -205,12 +229,22 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             };
         })
         .OrderByDescending(t => t.MatchesSkill)
+        .ThenBy(t => t.IsCurrentlyWorking)
         .ThenBy(t => t.HasDeclinedThisRequest)
         .ThenByDescending(t => t.IsRecommended)
         .ThenBy(t => t.HasDateConflict)
         .ThenBy(t => t.ActiveBookingCount)
         .ThenByDescending(t => t.YearsOfExperience)
         .ToList();
+
+        var activeBooking = repair.Bookings
+            .OrderByDescending(b => b.Id)
+            .FirstOrDefault(b => b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Declined);
+
+        var review = activeBooking?.Review;
+        var stage = ComputeLifecycleStage(repair.Status, activeBooking?.Status, review != null);
+
+        var timeline = BuildTimeline(repair, activeBooking, review);
 
         var vm = new AdminRepairDetailVm
         {
@@ -225,9 +259,19 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             ServiceLocation = repair.ServiceLocation,
             Urgency = repair.Urgency,
             PreferredDate = repair.PreferredDate,
+            PreferredTime = repair.PreferredTime,
             Status = repair.Status,
+            LifecycleStage = stage,
             ImageUrl = !string.IsNullOrEmpty(repair.ImagePath) ? $"/api/repair-requests/{repair.Id}/image" : null,
             CreatedAt = repair.CreatedAt,
+            Review = review == null ? null : new ReviewSummaryVm
+            {
+                Id = review.Id,
+                Rating = review.Rating,
+                Comment = review.Comment,
+                CreatedAt = review.CreatedAt
+            },
+            LifecycleTimeline = timeline,
             Bookings = repair.Bookings
                 .OrderByDescending(b => b.Id)
                 .Select(b => new AdminRepairBookingVm
@@ -239,7 +283,9 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
                     ScheduledDate = b.ScheduledDate,
                     ResponseNote = b.ResponseNote,
                     CreatedAt = b.CreatedAt,
-                    AssignedAt = b.AssignedAt
+                    AssignedAt = b.AssignedAt,
+                    StartedAt = b.StartedAt,
+                    CompletedAt = b.CompletedAt
                 })
                 .ToList(),
             MatchingTechnicians = matching
@@ -279,6 +325,7 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
         var technician = await context.TechnicianProfiles
             .Include(tp => tp.User)
             .Include(tp => tp.Categories)
+            .Include(tp => tp.Bookings)
             .FirstOrDefaultAsync(tp => tp.UserId == request.TechnicianUserId && tp.Status == VerificationStatus.Approved && tp.User.Status == UserStatus.Active, cancellationToken);
 
         if (technician == null)
@@ -296,13 +343,20 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             return ServiceResult.Failure($"{technician.User.DisplayName} is not approved for {repair.Category.Name}.");
         }
 
+        if (technician.Bookings.Any(b => b.Status == BookingStatus.InProgress))
+        {
+            return ServiceResult.Failure($"{technician.User.DisplayName} is currently working on an active job and cannot be assigned.", ServiceErrorType.Conflict);
+        }
+
         var existingConfirmed = repair.Bookings.FirstOrDefault(b => b.Status is BookingStatus.Accepted or BookingStatus.InProgress);
         if (existingConfirmed != null)
         {
             return ServiceResult.Failure("This repair request is already booked by a technician.", ServiceErrorType.Conflict);
         }
 
-        var scheduledDate = (request.ScheduledDate ?? repair.PreferredDate)?.ToDateTime(TimeOnly.MinValue);
+        var effectiveDate = request.ScheduledDate ?? repair.PreferredDate;
+        var effectiveTime = request.ScheduledTime ?? repair.PreferredTime ?? TimeOnly.MinValue;
+        var scheduledDate = effectiveDate?.ToDateTime(effectiveTime);
         var trimmedNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
 
         var existingPending = repair.Bookings.FirstOrDefault(b => b.Status == BookingStatus.Pending);
@@ -334,7 +388,6 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        // Dismiss unread admin decline notifications for this repair now that admin reassigned it
         var adminAlerts = await context.Notifications
             .Where(n => !n.IsRead && n.Link != null && n.Link.Contains($"repairId={repair.Id}"))
             .ToListAsync(cancellationToken);
@@ -349,17 +402,94 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
 
         await transaction.CommitAsync(cancellationToken);
 
-        var datePart = scheduledDate.HasValue ? $" for {scheduledDate.Value:dd MMM yyyy}" : string.Empty;
+        var datePart = scheduledDate.HasValue
+            ? $" for {scheduledDate.Value:dd MMM yyyy}" + (scheduledDate.Value.TimeOfDay != TimeSpan.Zero ? $" at {scheduledDate.Value:HH:mm}" : "")
+            : string.Empty;
         var notePart = !string.IsNullOrEmpty(trimmedNote) ? $" Note: {trimmedNote}" : string.Empty;
 
         await notificationService.CreateNotificationAsync(
             technician.UserId,
             "Repair Assignment Request",
-            $"Admin matched you to '{repair.Title}' ({repair.Category.Name}) in {repair.ServiceLocation}{datePart}.{notePart} Please accept or decline on your Repair board.",
+            $"Admin matched you to '{repair.Title}' ({repair.Category.Name}) in {repair.ServiceLocation}{datePart}.{notePart} Please confirm availability on your Repair board.",
             $"/Dashboard?panel=board#request-{repair.Id}",
             cancellationToken);
 
         return ServiceResult.Success();
     }
-}
 
+    private static string ComputeLifecycleStage(RepairRequestStatus reqStatus, BookingStatus? bookingStatus, bool hasReview)
+    {
+        if (reqStatus == RepairRequestStatus.Cancelled) return "Cancelled";
+        if (reqStatus == RepairRequestStatus.Completed || bookingStatus == BookingStatus.Completed)
+            return hasReview ? "Completed & Reviewed" : "Completed (Awaiting Feedback)";
+        if (bookingStatus == BookingStatus.InProgress) return "In Progress";
+        if (bookingStatus == BookingStatus.Accepted) return "Scheduled (Confirmed)";
+        if (bookingStatus == BookingStatus.Pending) return "Awaiting Technician Confirmation";
+        return "Posted (Awaiting Technician)";
+    }
+
+    private static List<RepairLifecycleStepVm> BuildTimeline(RepairRequest repair, Booking? booking, Review? review)
+    {
+        var when = repair.PreferredDate.HasValue
+            ? $"Preferred: {repair.PreferredDate.Value:dd MMM yyyy}" + (repair.PreferredTime.HasValue ? $" at {repair.PreferredTime.Value:HH:mm}" : "")
+            : "Flexible date";
+
+        var confirmed = booking is { Status: BookingStatus.Accepted or BookingStatus.InProgress or BookingStatus.Completed };
+        var started = booking is { Status: BookingStatus.InProgress or BookingStatus.Completed };
+        var completed = booking is { Status: BookingStatus.Completed } || repair.Status == RepairRequestStatus.Completed;
+
+        return
+        [
+            new()
+            {
+                Title = "1. Client posted repair request",
+                IsDone = true,
+                Timestamp = repair.CreatedAt,
+                Details = $"{repair.Client.DisplayName} requested {repair.Category.Name} in {repair.ServiceLocation} ({when})."
+            },
+            new()
+            {
+                Title = "2. Technician chosen / assigned",
+                IsDone = booking != null,
+                Timestamp = booking?.AssignedAt ?? booking?.CreatedAt,
+                Details = booking != null
+                    ? $"{booking.Technician.User.DisplayName} matched for this task."
+                    : "Waiting for a technician selection or admin match."
+            },
+            new()
+            {
+                Title = "3. Technician confirmed availability",
+                IsDone = confirmed,
+                Timestamp = confirmed ? booking!.AssignedAt : null,
+                Details = confirmed
+                    ? (booking!.ScheduledDate.HasValue
+                        ? $"Confirmed for {booking.ScheduledDate.Value:dd MMM yyyy}" + (booking.ScheduledDate.Value.TimeOfDay != TimeSpan.Zero ? $" at {booking.ScheduledDate.Value:HH:mm}" : "")
+                        : "Availability confirmed.")
+                    : (booking?.Status == BookingStatus.Pending ? "Awaiting technician confirmation." : "Pending.")
+            },
+            new()
+            {
+                Title = "4. Work started",
+                IsDone = started,
+                Timestamp = booking?.StartedAt,
+                Details = started ? $"{booking!.Technician.User.DisplayName} started working on the repair." : "Not started yet."
+            },
+            new()
+            {
+                Title = "5. Repair completed",
+                IsDone = completed,
+                Timestamp = booking?.CompletedAt,
+                Details = completed ? "Technician marked the repair as completed." : "Not completed yet."
+            },
+            new()
+            {
+                Title = "6. Client feedback submitted",
+                IsDone = review != null,
+                Timestamp = review?.CreatedAt,
+                Details = review != null
+                    ? $"Rating: {review.Rating}/5" + (!string.IsNullOrWhiteSpace(review.Comment) ? $" — \"{review.Comment}\"" : "")
+                    : (completed ? "Waiting for client feedback." : "Available after completion.")
+            }
+        ];
+    }
+}

@@ -322,6 +322,129 @@ public sealed class RepairWorkflowTests
         Assert.Equal(HttpStatusCode.NoContent, acceptRes.StatusCode);
     }
 
+    [Fact]
+    public async Task ClientSelectsTechnicianByServiceDateTime_TechConfirms_WorkLocksOtherJobs_ClientReviews_AdminTracksAll()
+    {
+        using var factory = new ApiTestFactory();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
+
+        var electrical = new ServiceCategory { Name = "Electrical Systems", IsActive = true };
+        db.ServiceCategories.Add(electrical);
+
+        var tech1 = await db.Users.SingleAsync(u => u.DisplayName == "technician");
+        tech1.Roles |= UserRoles.Client;
+        var tech2 = new ApplicationUser
+        {
+            DisplayName = "Second Electrician",
+            Email = "tech2@tests.invalid",
+            PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<ApplicationUser>().HashPassword(null!, ApiTestFactory.TestPassword),
+            Roles = UserRoles.Client | UserRoles.Technician,
+            Status = UserStatus.Active,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Users.Add(tech2);
+        await db.SaveChangesAsync();
+
+        db.TechnicianProfiles.AddRange(
+            new TechnicianProfile { UserId = tech1.Id, Specialization = "Home Wiring", Address = "Kigali, Gasabo", YearsOfExperience = 6, Status = VerificationStatus.Approved, AvailabilityStatus = AvailabilityStatus.Available },
+            new TechnicianProfile { UserId = tech2.Id, Specialization = "Solar & Power", Address = "Kigali, Nyarugenge", YearsOfExperience = 4, Status = VerificationStatus.Approved, AvailabilityStatus = AvailabilityStatus.Available }
+        );
+        db.TechnicianCategories.AddRange(
+            new TechnicianCategory { TechnicianUserId = tech1.Id, Category = electrical },
+            new TechnicianCategory { TechnicianUserId = tech2.Id, Category = electrical }
+        );
+        await db.SaveChangesAsync();
+
+        using var client = factory.CreateClient();
+        using var worker1 = factory.CreateClient();
+        using var admin = factory.CreateClient();
+        await Login(client, "client");
+        await Login(worker1, "technician");
+        await Login(admin, "admin");
+
+        // Technician uploads a profile photo
+        var pngBytes = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13 };
+        using (var photoForm = new MultipartFormDataContent())
+        {
+            var img = new ByteArrayContent(pngBytes);
+            img.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            photoForm.Add(img, "photo", "avatar.png");
+            Assert.Equal(HttpStatusCode.OK, (await worker1.PostAsync("/api/technician-application/photo", photoForm)).StatusCode);
+        }
+
+        var chosenDate = DateOnly.FromDateTime(DateTime.Today.AddDays(3));
+        var chosenTime = "14:00";
+
+        // Client sees available technicians matching service, date, and time with profile photo & location
+        var available = await client.GetFromJsonAsync<List<JsonElement>>(
+            $"/api/technicians/available?categoryIds={electrical.Id}&date={chosenDate:yyyy-MM-dd}&time={chosenTime}");
+        Assert.NotNull(available);
+        Assert.Equal(2, available.Count);
+        var t1Option = available.Single(t => t.GetProperty("userId").GetInt32() == tech1.Id);
+        Assert.Equal("Kigali, Gasabo", t1Option.GetProperty("location").GetString());
+        Assert.Equal($"/api/technicians/{tech1.Id}/photo", t1Option.GetProperty("profilePhotoUrl").GetString());
+        Assert.True(t1Option.GetProperty("isAvailableForSlot").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/technicians/{tech1.Id}/photo")).StatusCode);
+
+        // Client posts 2 requests: first selects tech1 explicitly, second stays open
+        var req1Res = await client.PostAsJsonAsync("/api/repair-requests", new
+        {
+            categoryId = electrical.Id,
+            title = "Fix kitchen breaker",
+            description = "Breaker trips frequently",
+            serviceLocation = "Kigali, Gasabo",
+            urgency = "High",
+            preferredDate = chosenDate.ToString("yyyy-MM-dd"),
+            preferredTime = chosenTime,
+            selectedTechnicianUserId = tech1.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, req1Res.StatusCode);
+        var req1Id = (await req1Res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+
+        var req2Res = await client.PostAsJsonAsync("/api/repair-requests", new
+        {
+            categoryId = electrical.Id,
+            title = "Install porch light",
+            description = "Outdoor fixture installation",
+            serviceLocation = "Kigali, Gasabo",
+            urgency = "Low",
+            preferredDate = DateOnly.FromDateTime(DateTime.Today.AddDays(4)).ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.Created, req2Res.StatusCode);
+        var req2Id = (await req2Res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+
+        // Tech1 sees req1 awaiting confirmation & confirms availability
+        var board = await worker1.GetFromJsonAsync<JsonElement>("/api/repair-requests/board");
+        Assert.Contains(board.GetProperty("pendingAssignments").EnumerateArray(), p => p.GetProperty("id").GetInt32() == req1Id);
+        Assert.Equal(HttpStatusCode.NoContent, (await worker1.PostAsJsonAsync($"/api/repair-requests/{req1Id}/accept", new { })).StatusCode);
+
+        // Tech1 starts working on req1 -> cannot accept req2 while InProgress!
+        Assert.Equal(HttpStatusCode.NoContent, (await worker1.PostAsync($"/api/repair-requests/{req1Id}/start", null)).StatusCode);
+        var blockedAccept = await worker1.PostAsJsonAsync($"/api/repair-requests/{req2Id}/accept", new { });
+        Assert.Equal(HttpStatusCode.Conflict, blockedAccept.StatusCode);
+
+        // While Tech1 is working, clients see Tech1 as Busy/Unavailable
+        var availableWhileWorking = await client.GetFromJsonAsync<List<JsonElement>>(
+            $"/api/technicians/available?categoryIds={electrical.Id}");
+        var t1Busy = availableWhileWorking!.Single(t => t.GetProperty("userId").GetInt32() == tech1.Id);
+        Assert.False(t1Busy.GetProperty("isAvailableForSlot").GetBoolean());
+
+        // Tech1 completes req1 -> Client submits feedback
+        Assert.Equal(HttpStatusCode.NoContent, (await worker1.PostAsync($"/api/repair-requests/{req1Id}/complete", null)).StatusCode);
+        var reviewRes = await client.PostAsJsonAsync($"/api/repair-requests/{req1Id}/review", new { rating = 5, comment = "Fast and professional!" });
+        Assert.Equal(HttpStatusCode.OK, reviewRes.StatusCode);
+
+        // Admin checks full lifecycle from client posted up to client feedback
+        var adminDetail = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/repairs/{req1Id}");
+        Assert.Equal("Completed & Reviewed", adminDetail.GetProperty("lifecycleStage").GetString());
+        Assert.Equal(5, adminDetail.GetProperty("review").GetProperty("rating").GetInt32());
+        Assert.Equal("Fast and professional!", adminDetail.GetProperty("review").GetProperty("comment").GetString());
+        var steps = adminDetail.GetProperty("lifecycleTimeline").EnumerateArray().ToList();
+        Assert.Equal(6, steps.Count);
+        Assert.All(steps, s => Assert.True(s.GetProperty("isDone").GetBoolean()));
+    }
+
     private static async Task Login(HttpClient client, string name)
     {
         async Task SetToken()

@@ -20,6 +20,7 @@ export default function TechnicianApplication() {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [bio, setBio] = useState('');
   const [docFile, setDocFile] = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);
 
   const minAgeDate = new Date();
   minAgeDate.setFullYear(minAgeDate.getFullYear() - 18);
@@ -109,12 +110,45 @@ export default function TechnicianApplication() {
         fd.append('address', address.trim());
         if (dateOfBirth) fd.append('dateOfBirth', dateOfBirth);
         if (docFile) fd.append('document', docFile);
+        if (photoFile) fd.append('profilePhoto', photoFile);
         updated = await api.postForm('/api/technician-application', fd);
       }
       setProfile(updated);
       setEditing(false);
       setDocFile(null);
+      setPhotoFile(null);
       showToast('Application submitted for review.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePhotoChange = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    try {
+      const fd = new FormData();
+      fd.append('photo', file);
+      const updated = await api.postForm('/api/technician-application/photo', fd);
+      setProfile(updated);
+      showToast('Profile photo updated.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAvailabilityChange = async (nextStatus) => {
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await api.put('/api/technician-application/availability', { status: nextStatus });
+      setProfile(updated);
+      showToast(`Availability set to ${nextStatus}.`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -135,7 +169,7 @@ export default function TechnicianApplication() {
       <div className="application-heading">
         <h2>
           {!editing
-            ? 'Technician application'
+            ? 'Technician profile & application'
             : addingCategories
             ? 'Add service categories'
             : profile
@@ -168,14 +202,56 @@ export default function TechnicianApplication() {
             {profile.status === 'Pending'
               ? 'Your application is awaiting administrator review. You can keep using your client account.'
               : profile.status === 'Approved'
-              ? 'Your application has been approved. Technician access is included in your account.'
+              ? 'Your application has been approved. Clients can see your profile and choose you when booking repairs.'
               : 'Update your application and send it for review again.'}
           </p>
+
+          <div className="d-flex flex-wrap align-items-center gap-3 my-3 p-3 border rounded bg-light">
+            {profile.profilePhotoUrl ? (
+              <img
+                src={`${profile.profilePhotoUrl}?t=${encodeURIComponent(profile.reviewedAt || profile.userId)}`}
+                alt={user?.displayName || 'Technician'}
+                className="rounded-circle border"
+                style={{ width: 64, height: 64, objectFit: 'cover' }}
+              />
+            ) : (
+              <span className="avatar">
+                {(user?.displayName || 'T').trim().slice(0, 2).toUpperCase()}
+              </span>
+            )}
+            <div className="d-grid gap-1">
+              <label className="form-label mb-0">Profile photo</label>
+              <input
+                type="file"
+                className="form-control form-control-sm"
+                accept=".jpg,.jpeg,.png,.webp"
+                disabled={busy}
+                onChange={(e) => handlePhotoChange(e.target.files?.[0])}
+              />
+            </div>
+
+            {profile.status === 'Approved' && (
+              <div className="ms-md-auto">
+                <label className="form-label mb-1 d-block">Availability</label>
+                <select
+                  className="form-select form-select-sm"
+                  style={{ minHeight: 38 }}
+                  disabled={busy || profile.availabilityStatus === 'Busy'}
+                  value={profile.availabilityStatus}
+                  onChange={(e) => handleAvailabilityChange(e.target.value)}
+                >
+                  <option value="Available">Available</option>
+                  <option value="Offline">Offline</option>
+                  {profile.availabilityStatus === 'Busy' && <option value="Busy">Busy (Working)</option>}
+                </select>
+              </div>
+            )}
+          </div>
 
           <dl className="profile-details">
             <div><dt>Specialization</dt><dd>{profile.specialization}</dd></div>
             <div><dt>Experience</dt><dd>{profile.yearsOfExperience} years</dd></div>
-            <div><dt>Address</dt><dd>{profile.address || 'Not provided'}</dd></div>
+            <div><dt>Location / Address</dt><dd>{profile.address || 'Not provided'}</dd></div>
             {(profile.categories || []).map((c) => (
               <div key={c.id}>
                 <dt>{c.name}</dt>
@@ -284,7 +360,7 @@ export default function TechnicianApplication() {
               </div>
 
               <div>
-                <label className="form-label">Address *</label>
+                <label className="form-label">Location / Address *</label>
                 <input
                   className="form-control"
                   required
@@ -306,6 +382,16 @@ export default function TechnicianApplication() {
                   onChange={(e) => setDateOfBirth(e.target.value)}
                 />
                 <div className="field-hint">You must be at least 18 years old.</div>
+              </div>
+
+              <div>
+                <label className="form-label">Profile photo (optional)</label>
+                <input
+                  className="form-control"
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp"
+                  onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                />
               </div>
 
               <div className="application-full">
@@ -354,4 +440,3 @@ export default function TechnicianApplication() {
     </section>
   );
 }
-

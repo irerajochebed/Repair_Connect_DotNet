@@ -37,6 +37,7 @@ public class RepairRequestConfiguration : IEntityTypeConfiguration<RepairRequest
             .HasSentinel(RepairUrgency.Medium);
 
         builder.Property(rr => rr.PreferredDate);
+        builder.Property(rr => rr.PreferredTime);
 
         builder.Property(rr => rr.Status)
             .HasConversion<string>()

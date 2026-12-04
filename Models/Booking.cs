@@ -13,7 +13,9 @@ public sealed class Booking
     public DateTime? ScheduledDate { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? AssignedAt { get; set; }
+    public DateTime? StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public string? ResponseNote { get; set; }
+    public Review? Review { get; set; }
 }
