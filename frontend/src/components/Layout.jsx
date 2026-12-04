@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { hasRole, useAuth } from '../context/AuthContext';
 import Icon from './Icon';
+import Dialog from './Dialog';
 
 export default function Layout({ children, workspace = false, pageSurface = false }) {
-  const { user, logout, toastMessage, clearToast } = useAuth();
+  const { user, logout, toastMessage, clearToast, showToast } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [showProfile, setShowProfile] = useState(false);
@@ -28,7 +29,7 @@ export default function Layout({ children, workspace = false, pageSurface = fals
       await logout();
       navigate('/account');
     } catch (err) {
-      alert(err.message);
+      showToast(err.message);
     }
   };
 
@@ -169,54 +170,37 @@ export default function Layout({ children, workspace = false, pageSurface = fals
         </footer>
       )}
 
-      {/* Profile Modal */}
       {showProfile && user && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">My account</h2>
-                <button className="btn-close" type="button" onClick={() => setShowProfile(false)} aria-label="Close" />
-              </div>
-              <div className="modal-body">
-                <dl className="profile-details mt-0">
-                  <div><dt>Name</dt><dd>{user.displayName}</dd></div>
-                  <div><dt>Email</dt><dd>{user.email}</dd></div>
-                  <div><dt>Phone</dt><dd>{user.phoneNumber || 'Not provided'}</dd></div>
-                  <div><dt>Roles</dt><dd>{String(user.roles)}</dd></div>
-                  <div><dt>Status</dt><dd>{user.status}</dd></div>
-                </dl>
-                <p className="field-hint mt-3">Contact your administrator if your account details need to change.</p>
-              </div>
-              <div className="modal-footer">
-                <button className="btn btn-outline-primary" type="button" onClick={handleLogout}>Sign out</button>
-                <button className="btn btn-primary" type="button" onClick={() => setShowProfile(false)}>Done</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Dialog
+          title="My account"
+          onClose={() => setShowProfile(false)}
+          footer={<>
+            <button className="btn btn-outline-primary" type="button" onClick={handleLogout}>Sign out</button>
+            <button className="btn btn-primary" type="button" onClick={() => setShowProfile(false)}>Done</button>
+          </>}
+        >
+          <dl className="profile-details mt-0">
+            <div><dt>Name</dt><dd>{user.displayName}</dd></div>
+            <div><dt>Email</dt><dd>{user.email}</dd></div>
+            <div><dt>Phone</dt><dd>{user.phoneNumber || 'Not provided'}</dd></div>
+            <div><dt>Roles</dt><dd>{String(user.roles)}</dd></div>
+            <div><dt>Status</dt><dd>{user.status}</dd></div>
+          </dl>
+          <p className="field-hint mt-3">Contact your administrator if your account details need to change.</p>
+        </Dialog>
       )}
 
-      {/* Privacy Modal */}
       {showPrivacy && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">Your information</h2>
-                <button type="button" className="btn-close" onClick={() => setShowPrivacy(false)} aria-label="Close" />
-              </div>
-              <div className="modal-body privacy-content">
-                <h2>Your account information</h2>
-                <p>RepairConnect stores account details in its database. Administrators can view account details, manage account status, and review technician applications according to their permissions.</p>
-                <h2>Signing in</h2>
-                <p>Passwords are stored as hashes. Signing in creates a protected session cookie that JavaScript cannot read. Sign out on shared devices.</p>
-                <h2>Available services</h2>
-                <p>Sign-up creates a Client account. Clients can apply to become technicians using that same account and upload a supporting document. Approval adds Technician access while keeping Client access.</p>
-              </div>
-            </div>
+        <Dialog title="Your information" size="wide" onClose={() => setShowPrivacy(false)}>
+          <div className="privacy-content">
+            <h2>Your account information</h2>
+            <p>RepairConnect stores account details in its database. Administrators can view account details, manage account status, and review technician applications according to their permissions.</p>
+            <h2>Signing in</h2>
+            <p>Passwords are stored as hashes. Signing in creates a protected session cookie that JavaScript cannot read. Sign out on shared devices.</p>
+            <h2>Available services</h2>
+            <p>Sign-up creates a Client account. Clients can apply to become technicians using that same account and upload a supporting document. Approval adds Technician access while keeping Client access.</p>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Toast Notification */}

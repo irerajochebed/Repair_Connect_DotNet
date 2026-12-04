@@ -171,13 +171,23 @@ else if (!app.Environment.IsEnvironment("Testing"))
 }
 
 app.UseHttpsRedirection();
+var hasFrontend = app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists;
+if (hasFrontend)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-// Redirect root of the API server to Swagger docs in Development when no built SPA exists.
-if (app.Environment.IsDevelopment())
+if (hasFrontend)
+{
+    // React handles browser routes. Unknown API paths and missing assets keep their HTTP errors.
+    app.MapFallbackToFile("{*path:nonfile:regex(^(?!api(/|$)).*)}", "index.html");
+}
+else if (app.Environment.IsDevelopment())
 {
     app.MapGet("/", () => Results.Redirect("/swagger"));
 }

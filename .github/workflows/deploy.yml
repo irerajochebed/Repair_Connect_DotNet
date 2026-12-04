@@ -39,10 +39,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push images
+      - name: Build images
         run: |
           docker build --target runtime -t $IMAGE:$TAG -t $IMAGE:latest .
           docker build --target migrator -t $IMAGE-migrator:$TAG -t $IMAGE-migrator:latest .
+
+      - name: Check the web app
+        run: |
+          container=$(docker run -d -p 127.0.0.1::8080 "$IMAGE:$TAG")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          bash .github/scripts/check-web.sh "$container"
+
+      - name: Push images
+        run: |
           docker push $IMAGE:$TAG
           docker push $IMAGE:latest
           docker push $IMAGE-migrator:$TAG
@@ -57,6 +66,8 @@ jobs:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Set up SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -89,18 +100,14 @@ jobs:
             docker compose --profile migrate run --rm repairconnect-migrator
           "
 
-      - name: Deploy container
+      - name: Deploy and verify the web app
         run: |
           ssh -i ~/.ssh/id_deploy $DEPLOY_USER@$DEPLOY_HOST "
             cd $COMPOSE_PATH &&
             export TAG=$TAG &&
             docker compose up -d repairconnect &&
-            echo '--- Container Status ---' &&
-            docker ps --filter name=repairconnect &&
-            echo '--- Health Check ---' &&
-            sleep 10 &&
-            docker logs --tail 20 repairconnect
-          "
+            bash -s -- repairconnect
+          " < .github/scripts/check-web.sh
 
       - name: Log out of GHCR on the server
         if: always()
