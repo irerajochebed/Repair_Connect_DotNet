@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
@@ -7,18 +8,29 @@ using RepairConnect.Models;
 using RepairConnect.Models.Enums;
 using RepairConnect.Models.ViewModels;
 using RepairConnect.Services;
+using RepairConnect.Services.Common;
 
 namespace RepairConnect.Controllers;
 
 [ApiController]
 [Route("api/auth")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class AuthController : ApiControllerBase
+[IgnoreAntiforgeryToken] // Auth endpoints use credentials, not CSRF tokens
+public class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IAccountCreationService _accountCreation;
     private readonly IUserClaimsPrincipalFactory<ApplicationUser> _claimsFactory;
     private readonly IAntiforgery _antiforgery;
+
+    private int CurrentUserId
+    {
+        get
+        {
+            var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            return int.TryParse(claim, out var id) ? id : 0;
+        }
+    }
 
     public AuthController(
         UserManager<ApplicationUser> userManager,
@@ -63,7 +75,21 @@ public class AuthController : ApiControllerBase
         var result = await _accountCreation.CreateAsync(request, cancellationToken);
         if (!result.Succeeded)
         {
-            return ToActionResult(result);
+            return result.ErrorType switch
+            {
+                ServiceErrorType.Conflict => Conflict(new ProblemDetails
+                {
+                    Title = "Conflict",
+                    Detail = result.Error ?? "An error occurred.",
+                    Status = StatusCodes.Status409Conflict
+                }),
+                _ => BadRequest(new ProblemDetails
+                {
+                    Title = "Bad Request",
+                    Detail = result.Error ?? "An error occurred.",
+                    Status = StatusCodes.Status400BadRequest
+                })
+            };
         }
 
         var user = result.Data!;

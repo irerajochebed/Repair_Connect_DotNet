@@ -27,4 +27,5 @@ public sealed class TechnicianApplicationRequest
     public DateOnly? DateOfBirth { get; set; }
 
     public IFormFile? Document { get; set; }
+    public IFormFile? ProfilePhoto { get; set; }
 }

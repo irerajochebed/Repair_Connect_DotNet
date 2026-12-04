@@ -163,6 +163,10 @@ public class AdminTechnicianService : IAdminTechnicianService
 
         var wasAlreadyApproved = profile.Status == VerificationStatus.Approved;
         profile.Status = VerificationStatus.Approved;
+        if (!wasAlreadyApproved)
+        {
+            profile.AvailabilityStatus = AvailabilityStatus.Available;
+        }
         profile.User.Roles |= UserRoles.Client | UserRoles.Technician;
         profile.ReviewedByUserId = currentAdminId;
         profile.ReviewedAt = DateTime.UtcNow;
