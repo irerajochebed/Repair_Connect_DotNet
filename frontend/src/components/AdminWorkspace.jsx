@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
 import Icon from './Icon';
+import Dialog from './Dialog';
+
+const emptyUser = { displayName: '', phoneNumber: '', dateOfBirth: '', email: '', password: '' };
 
 function fmtDate(val) {
   if (!val) return '—';
@@ -39,7 +42,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
   const [usersPage, setUsersPage] = useState(1);
   const [usersError, setUsersError] = useState('');
   const [showCreateUser, setShowCreateUser] = useState(false);
-  const [newUser, setNewUser] = useState({ displayName: '', phoneNumber: '', dateOfBirth: '', email: '', password: '' });
+  const [newUser, setNewUser] = useState(emptyUser);
   const [createUserError, setCreateUserError] = useState('');
   const [editingUser, setEditingUser] = useState(null);
   const [editStatus, setEditStatus] = useState('Active');
@@ -67,6 +70,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
   const [repairDetail, setRepairDetail] = useState(null);
   const [repairDetailError, setRepairDetailError] = useState('');
   const [assignNotes, setAssignNotes] = useState({});
+  const [invitedTechnicianId, setInvitedTechnicianId] = useState(null);
 
   // Categories
   const [catsData, setCatsData] = useState({ items: [], totalCount: 0, pageIndex: 1, totalPages: 1, hasPreviousPage: false, hasNextPage: false });
@@ -165,11 +169,12 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
     setReviewError('');
     setRejecting(false);
     setRejectReason('');
+    setReviewTech({ userId, loading: true });
     try {
       const detail = await api.get(`/api/admin/technicians/${userId}`);
-      setReviewTech(detail);
+      setReviewTech(current => current?.userId === userId ? detail : current);
     } catch (err) {
-      showToast(err.message);
+      setReviewTech(current => current?.userId === userId ? { userId, loadError: err.message } : current);
     }
   };
 
@@ -206,10 +211,14 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
 
   const openRepairModal = async (repairId) => {
     setRepairDetailError('');
+    setAssignNotes({});
+    setInvitedTechnicianId(null);
+    setRepairDetail({ id: repairId, loading: true });
     try {
-      setRepairDetail(await api.get(`/api/admin/repairs/${repairId}`));
+      const detail = await api.get(`/api/admin/repairs/${repairId}`);
+      setRepairDetail(current => current?.id === repairId ? detail : current);
     } catch (err) {
-      showToast(err.message);
+      setRepairDetail(current => current?.id === repairId ? { id: repairId, loadError: err.message } : current);
     }
   };
 
@@ -222,8 +231,12 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
         scheduledDate: preferredDate || null,
         note: assignNotes[technicianUserId]?.trim() || null,
       });
-      showToast('Invitation sent to the technician.');
-      await Promise.all([openRepairModal(repairId), loadRepairs(), loadMetrics(), onReloadNotifications()]);
+      setInvitedTechnicianId(technicianUserId);
+      setAssignNotes(notes => ({ ...notes, [technicianUserId]: '' }));
+      const [detail] = await Promise.all([
+        api.get(`/api/admin/repairs/${repairId}`), loadRepairs(), loadMetrics(), onReloadNotifications(),
+      ]);
+      setRepairDetail(detail);
     } catch (err) {
       setRepairDetailError(err.message);
     } finally {
@@ -244,7 +257,6 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
         password: newUser.password,
       });
       setShowCreateUser(false);
-      setNewUser({ displayName: '', phoneNumber: '', dateOfBirth: '', email: '', password: '' });
       showToast('User account created.');
       await Promise.all([loadUsers(1), loadMetrics()]);
     } catch (err) {
@@ -315,9 +327,39 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
 
   const unreadAdminNotes = notifications.filter((n) => !n.isRead);
 
+  const navigation = (
+    <>
+      <div className="admin-tabs" role="tablist">
+        {[
+          ['dashboard', 'home', 'Dashboard'],
+          ['users', 'users', 'Users'],
+          ['technicians', 'shield', 'Technician applications'],
+          ['repairs', 'clock', 'Posted repairs'],
+          ['categories', 'tool', 'Service categories'],
+        ].map(([key, icon, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === key}
+            className={activeTab === key ? 'active' : ''}
+            onClick={() => { setActiveTab(key); setSidebarOpen(false); }}
+          >
+            <Icon name={icon} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+      <Link className="admin-home-link" to="/">
+        <Icon name="home" />
+        <span>Back to home</span>
+      </Link>
+    </>
+  );
+
   return (
     <section id="admin-workspace" className="admin-shell" aria-label="Administration workspace">
-      <aside className={`offcanvas-lg offcanvas-start admin-sidebar ${sidebarOpen ? 'show' : ''}`}>
+      <aside className="offcanvas-lg admin-sidebar d-none d-lg-flex">
         <Link className="brand admin-sidebar-brand d-none d-lg-flex" to="/">
           Repair<span className="brand-accent">Connect</span>
         </Link>
@@ -326,35 +368,15 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
             <span>WORKSPACE</span>
             <h2>Administration</h2>
           </div>
-          <button type="button" className="btn-close d-lg-none" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />
         </div>
         <div className="offcanvas-body">
-          <div className="admin-tabs" role="tablist">
-            {[
-              ['dashboard', 'home', 'Dashboard'],
-              ['users', 'users', 'Users'],
-              ['technicians', 'shield', 'Technician applications'],
-              ['repairs', 'clock', 'Posted repairs'],
-              ['categories', 'tool', 'Service categories'],
-            ].map(([key, icon, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                className={activeTab === key ? 'active' : ''}
-                onClick={() => { setActiveTab(key); setSidebarOpen(false); }}
-              >
-                <Icon name={icon} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-          <Link className="admin-home-link" to="/">
-            <Icon name="home" />
-            <span>Back to home</span>
-          </Link>
+          {navigation}
         </div>
       </aside>
+
+      {sidebarOpen && (
+        <Dialog title="Workspace menu" onClose={() => setSidebarOpen(false)}>{navigation}</Dialog>
+      )}
 
       <div className="admin-content">
         <button className="admin-menu-trigger" type="button" onClick={() => setSidebarOpen(true)}>
@@ -386,7 +408,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                           <button
                             type="button"
                             className="btn btn-sm btn-link fw-semibold p-0 ms-2 text-decoration-none"
-                            onClick={() => { setActiveTab('technicians'); openReviewModal(Number(userMatch[1])); }}
+                            onClick={() => openReviewModal(Number(userMatch[1]))}
                           >
                             Review application
                           </button>
@@ -395,7 +417,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                           <button
                             type="button"
                             className="btn btn-sm btn-link fw-semibold p-0 ms-2 text-decoration-none"
-                            onClick={() => { setActiveTab('repairs'); openRepairModal(Number(repairMatch[1])); }}
+                            onClick={() => openRepairModal(Number(repairMatch[1]))}
                           >
                             Inspect repair
                           </button>
@@ -433,7 +455,11 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
           <div className="panel admin-panel">
             <div className="admin-panel-heading">
               <div><h2>User management</h2></div>
-              <button className="btn btn-primary btn-sm" type="button" onClick={() => setShowCreateUser(true)}>
+              <button className="btn btn-primary btn-sm" type="button" onClick={() => {
+                setNewUser(emptyUser);
+                setCreateUserError('');
+                setShowCreateUser(true);
+              }}>
                 <Icon name="plus" /> Create user
               </button>
             </div>
@@ -588,7 +614,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                       </td>
                       <td>
                         <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => openRepairModal(r.id)}>
-                          Inspect lifecycle
+                          View repair
                         </button>
                       </td>
                     </tr>
@@ -656,109 +682,95 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
         )}
       </div>
 
-      {/* Review Technician Modal */}
       {reviewTech && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">Review technician</h2>
-                <button className="btn-close" type="button" onClick={() => setReviewTech(null)} aria-label="Close" />
-              </div>
-              <div className="modal-body">
-                {reviewError && <div className="admin-form-error">{reviewError}</div>}
-                <div className="admin-profile-header">
-                  <div><h3>{reviewTech.displayName}</h3><p className="text-muted">{reviewTech.specialization}</p></div>
-                  <StatusBadge value={reviewTech.status} />
-                </div>
-                <dl className="profile-details mt-0 mb-3">
-                  <div><dt>Email</dt><dd>{reviewTech.email}</dd></div>
-                  <div><dt>Phone</dt><dd>{reviewTech.phoneNumber || '—'}</dd></div>
-                  <div><dt>Experience</dt><dd>{reviewTech.yearsOfExperience} years</dd></div>
-                  <div><dt>Address</dt><dd>{reviewTech.address || '—'}</dd></div>
-                  <div><dt>Approved categories</dt><dd>{(reviewTech.categories || []).join(', ') || 'None yet'}</dd></div>
-                  {reviewTech.pendingCategories?.length > 0 && (
-                    <div><dt>Pending categories</dt><dd>{reviewTech.pendingCategories.map((c) => c.name).join(', ')}</dd></div>
-                  )}
-                </dl>
-                {reviewTech.bio && <p className="admin-review-bio">{reviewTech.bio}</p>}
-                {reviewTech.documents?.length > 0 && (
-                  <ul className="admin-document-list">
-                    {reviewTech.documents.map((d) => (
-                      <li key={d.id}>
-                        <a href={d.downloadUrl} target="_blank" rel="noreferrer">{d.fileName}</a>
-                        <small>{fmtDate(d.uploadedAt)}</small>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {rejecting && (
-                  <div className="admin-reject-form">
-                    <label className="form-label">Reason for rejection *</label>
-                    <textarea className="form-control" rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
-                    <div className="form-actions">
-                      <button className="btn btn-quiet" type="button" onClick={() => setRejecting(false)}>Keep reviewing</button>
-                      <button className="btn btn-outline-primary" type="button" disabled={busy} onClick={() => handleTechDecision(false)}>Confirm rejection</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-              {!rejecting && (
-                <div className="modal-footer">
-                  <button className="btn btn-quiet" type="button" disabled={busy} onClick={() => setRejecting(true)}>Reject</button>
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    disabled={busy || (!reviewTech.pendingCategories?.length && reviewTech.status === 'Approved')}
-                    onClick={() => handleTechDecision(true)}
-                  >
-                    {reviewTech.pendingCategories?.length ? 'Approve requested categories' : 'Approve technician'}
-                  </button>
-                </div>
-              )}
+        <Dialog
+          title="Review technician"
+          size="wide"
+          onClose={() => setReviewTech(null)}
+          busy={busy}
+          error={reviewTech.loadError || reviewError}
+          footer={reviewTech.displayName && (rejecting ? <>
+            <button className="btn btn-quiet" disabled={busy} onClick={() => { setRejecting(false); setReviewError(''); }}>Keep reviewing</button>
+            <button className="btn btn-danger" type="submit" form="reject-application" disabled={busy}>Confirm rejection</button>
+          </> : <>
+            <button className="btn btn-outline-danger" disabled={busy} onClick={() => setRejecting(true)}>Reject</button>
+            <button className="btn btn-primary" disabled={busy || (!reviewTech.pendingCategories?.length && reviewTech.status === 'Approved')} onClick={() => handleTechDecision(true)}>
+              {reviewTech.pendingCategories?.length ? 'Approve requested categories' : 'Approve technician'}
+            </button>
+          </>)}
+        >
+          {reviewTech.loading && <p role="status">Loading application…</p>}
+          {reviewTech.displayName && <>
+            <div className="admin-profile-header">
+              <div><h3>{reviewTech.displayName}</h3><p className="text-muted">{reviewTech.specialization}</p></div>
+              <StatusBadge value={reviewTech.status} />
             </div>
-          </div>
-        </div>
+            <dl className="profile-details mt-0 mb-3">
+              <div><dt>Email</dt><dd>{reviewTech.email}</dd></div>
+              <div><dt>Phone</dt><dd>{reviewTech.phoneNumber || '—'}</dd></div>
+              <div><dt>Experience</dt><dd>{reviewTech.yearsOfExperience} years</dd></div>
+              <div><dt>Address</dt><dd>{reviewTech.address || '—'}</dd></div>
+              <div><dt>{reviewTech.status === 'Approved' ? 'Approved categories' : 'Service categories'}</dt><dd>{(reviewTech.categories || []).join(', ') || 'None yet'}</dd></div>
+              {reviewTech.pendingCategories?.length > 0 && (
+                <div><dt>Pending categories</dt><dd>{reviewTech.pendingCategories.map((c) => c.name).join(', ')}</dd></div>
+              )}
+              {reviewTech.rejectionReason && <div><dt>Reason for rejection</dt><dd>{reviewTech.rejectionReason}</dd></div>}
+            </dl>
+            {reviewTech.bio && <p className="admin-review-bio">{reviewTech.bio}</p>}
+            {reviewTech.documents?.length > 0 && (
+              <ul className="admin-document-list">
+                {reviewTech.documents.map((d) => (
+                  <li key={d.id}>
+                    <a href={d.downloadUrl} target="_blank" rel="noreferrer">{d.fileName}</a>
+                    <small>{fmtDate(d.uploadedAt)}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {rejecting && (
+              <form id="reject-application" className="admin-reject-form" onSubmit={e => { e.preventDefault(); handleTechDecision(false); }}>
+                <label className="form-label" htmlFor="reject-reason">Reason for rejection *</label>
+                <textarea id="reject-reason" className="form-control" rows={3} required maxLength={2000} autoFocus value={rejectReason} onChange={e => setRejectReason(e.target.value)} />
+              </form>
+            )}
+          </>}
+        </Dialog>
       )}
 
-      {/* Inspect Repair & Matching Technicians Modal */}
       {repairDetail && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">Repair details &amp; technician matching</h2>
-                <button className="btn-close" type="button" onClick={() => setRepairDetail(null)} aria-label="Close" />
+        <Dialog title="Repair details" size="repair" onClose={() => setRepairDetail(null)} busy={busy} error={repairDetail.loadError || repairDetailError}
+          footer={<button className="btn btn-quiet" disabled={busy} onClick={() => setRepairDetail(null)}>Done</button>}
+        >
+          {repairDetail.loading && <p role="status">Loading repair…</p>}
+          {repairDetail.title && <>
+            <h3 className="mb-1">{repairDetail.title}</h3>
+            <p className="text-muted mb-3">{repairDetail.categoryName} · {repairDetail.urgency} urgency · <strong>{repairDetail.lifecycleStage || repairDetail.status}</strong></p>
+            <dl className="profile-details mt-0 mb-3">
+              <div><dt>Client</dt><dd>{repairDetail.clientName} ({repairDetail.clientEmail}{repairDetail.clientPhone ? ` · ${repairDetail.clientPhone}` : ''})</dd></div>
+              <div><dt>Location</dt><dd>{repairDetail.serviceLocation}</dd></div>
+              <div>
+                <dt>Suggested date &amp; time</dt>
+                <dd>
+                  {repairDetail.preferredDate ? fmtDate(repairDetail.preferredDate) : 'Flexible'}
+                  {repairDetail.preferredTime ? ` at ${String(repairDetail.preferredTime).slice(0, 5)}` : ''}
+                </dd>
               </div>
-              <div className="modal-body">
-                {repairDetailError && <div className="admin-form-error">{repairDetailError}</div>}
-                <h3 className="mb-1">{repairDetail.title}</h3>
-                <p className="text-muted mb-3">{repairDetail.categoryName} · {repairDetail.urgency} urgency · Stage: <strong>{repairDetail.lifecycleStage}</strong></p>
-                <dl className="profile-details mt-0 mb-3">
-                  <div><dt>Client</dt><dd>{repairDetail.clientName} ({repairDetail.clientEmail}{repairDetail.clientPhone ? ` · ${repairDetail.clientPhone}` : ''})</dd></div>
-                  <div><dt>Location</dt><dd>{repairDetail.serviceLocation}</dd></div>
-                  <div>
-                    <dt>Suggested date &amp; time</dt>
-                    <dd>
-                      {repairDetail.preferredDate ? fmtDate(repairDetail.preferredDate) : 'Flexible'}
-                      {repairDetail.preferredTime ? ` at ${String(repairDetail.preferredTime).slice(0, 5)}` : ''}
-                    </dd>
-                  </div>
-                </dl>
-                <p className="admin-review-bio mb-3">{repairDetail.description}</p>
-                {repairDetail.imageUrl && (
-                  <div className="mb-3">
-                    <h4 className="admin-section-title mt-0">Client photo</h4>
-                    <a href={repairDetail.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
-                      <img src={repairDetail.imageUrl} alt={repairDetail.title} className="repair-thumb" />
-                    </a>
-                  </div>
-                )}
+            </dl>
+            <p className="admin-review-bio mb-3">{repairDetail.description}</p>
+            {repairDetail.imageUrl && (
+              <div className="mb-3">
+                <h4 className="admin-section-title mt-0">Client photo</h4>
+                <a href={repairDetail.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
+                  <img src={repairDetail.imageUrl} alt={repairDetail.title} className="repair-thumb" />
+                </a>
+              </div>
+            )}
 
-                <h4 className="admin-section-title">Repair lifecycle (from post to feedback)</h4>
+            {repairDetail.lifecycleTimeline?.length > 0 && (
+              <details className="repair-timeline">
+                <summary>Repair timeline</summary>
                 <ul className="admin-document-list mb-3">
-                  {(repairDetail.lifecycleTimeline || []).map((step, i) => (
+                  {repairDetail.lifecycleTimeline.map((step, i) => (
                     <li key={i}>
                       <div>
                         <span className={`status-badge me-2 ${step.isDone ? 'success' : 'neutral'}`}>
@@ -771,181 +783,174 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                     </li>
                   ))}
                 </ul>
+              </details>
+            )}
 
-                {repairDetail.review && (
-                  <div className="panel p-3 mb-3 bg-light">
-                    <strong>Client feedback: {'★'.repeat(repairDetail.review.rating)}{'☆'.repeat(5 - repairDetail.review.rating)} ({repairDetail.review.rating}/5)</strong>
-                    {repairDetail.review.comment && <p className="mb-1">{repairDetail.review.comment}</p>}
-                    <small className="text-muted">Submitted {fmtDateTime(repairDetail.review.createdAt)}</small>
-                  </div>
-                )}
+            {repairDetail.review && (
+              <div className="panel p-3 mb-3 bg-light">
+                <strong>Client feedback: {'★'.repeat(repairDetail.review.rating)}{'☆'.repeat(5 - repairDetail.review.rating)} ({repairDetail.review.rating}/5)</strong>
+                {repairDetail.review.comment && <p className="mb-1">{repairDetail.review.comment}</p>}
+                <small className="text-muted">Submitted {fmtDateTime(repairDetail.review.createdAt)}</small>
+              </div>
+            )}
 
-                <h4 className="admin-section-title">Matching technicians (by skill &amp; availability on suggested date/time)</h4>
-                <div className="d-grid gap-2 mt-2">
-                  {(repairDetail.matchingTechnicians || []).map((t) => (
-                    <div key={t.userId} className="panel p-3">
-                      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                        <div className="d-flex align-items-center gap-2">
-                          {t.profilePhotoUrl && (
-                            <img src={t.profilePhotoUrl} alt={t.displayName} className="rounded-circle border" style={{ width: 40, height: 40, objectFit: 'cover' }} />
-                          )}
-                          <div>
-                            <strong>{t.displayName} ({t.specialization} · {t.yearsOfExperience} yrs)</strong>
-                            <span className="admin-secondary">
-                              Skills: {(t.approvedCategories || []).join(', ') || 'None'} · Location: {t.address || 'Not listed'} · Active jobs: {t.activeBookingCount}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="d-flex flex-wrap gap-1 align-items-center">
-                          <span className={`status-badge ${t.matchesSkill ? 'success' : 'neutral'}`}>
-                            {t.matchesSkill ? `Matches ${repairDetail.categoryName}` : `Missing ${repairDetail.categoryName}`}
-                          </span>
-                          <span className={`status-badge ${t.isRecommended ? 'success' : 'warning'}`}>
-                            {t.availabilitySummary}
-                          </span>
-                        </div>
-                      </div>
-                      {repairDetail.status === 'Open' && t.matchesSkill && !t.isCurrentlyWorking && (
-                        <div className="d-flex flex-wrap gap-2 align-items-center mt-2 pt-2 border-top">
-                          <input
-                            type="text"
-                            className="form-control form-control-sm"
-                            style={{ maxWidth: 320, minHeight: 36 }}
-                            placeholder={`Optional note for ${t.displayName}`}
-                            value={assignNotes[t.userId] || ''}
-                            onChange={(e) => setAssignNotes({ ...assignNotes, [t.userId]: e.target.value })}
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            disabled={busy}
-                            onClick={() => handleAssignTech(repairDetail.id, t.userId, repairDetail.preferredDate)}
-                          >
-                            {t.hasDeclinedThisRequest ? 'Invite again' : 'Invite technician'}
-                          </button>
-                        </div>
+            <h4 className="admin-section-title">Matching technicians</h4>
+            {!repairDetail.matchingTechnicians?.length && <p className="text-muted">No technicians available for this repair.</p>}
+            <div className="d-grid gap-2 mt-2">
+              {(repairDetail.matchingTechnicians || []).map((t) => (
+                <div key={t.userId} className="panel p-3">
+                  <div className="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div className="d-flex align-items-center gap-2">
+                      {t.profilePhotoUrl && (
+                        <img src={t.profilePhotoUrl} alt={t.displayName} className="rounded-circle border" style={{ width: 40, height: 40, objectFit: 'cover' }} />
                       )}
+                      <div>
+                        <strong>{t.displayName} ({t.specialization} · {t.yearsOfExperience} yrs)</strong>
+                        <span className="admin-secondary">
+                          Skills: {(t.approvedCategories || []).join(', ') || 'None'} · Location: {t.address || 'Not listed'} · Active jobs: {t.activeBookingCount ?? 0}
+                        </span>
+                      </div>
                     </div>
-                  ))}
+                    <div className="d-flex flex-wrap gap-1 align-items-center">
+                      <span className={`status-badge ${t.matchesSkill ? 'success' : 'neutral'}`}>
+                        {t.matchesSkill ? `Matches ${repairDetail.categoryName}` : `Missing ${repairDetail.categoryName}`}
+                      </span>
+                      <span className={`status-badge ${t.isRecommended ? 'success' : 'warning'}`}>
+                        {t.availabilitySummary}
+                      </span>
+                    </div>
+                  </div>
+                  {repairDetail.status === 'Open' && t.matchesSkill && !t.isCurrentlyWorking && (
+                    <div className="d-flex flex-wrap gap-2 align-items-center mt-2 pt-2 border-top">
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        style={{ maxWidth: 320, minHeight: 36 }}
+                        maxLength={1000}
+                        aria-label={`Invitation note for ${t.displayName}`}
+                        placeholder="Optional note"
+                        value={assignNotes[t.userId] || ''}
+                        onChange={(e) => setAssignNotes({ ...assignNotes, [t.userId]: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={busy}
+                        onClick={() => handleAssignTech(repairDetail.id, t.userId, repairDetail.preferredDate)}
+                      >
+                        {t.hasDeclinedThisRequest ? 'Invite again' : 'Invite technician'}
+                      </button>
+                    </div>
+                  )}
+                  {invitedTechnicianId === t.userId && (
+                    <p className="text-success mt-2 mb-0" role="status">Invitation sent to {t.displayName}.</p>
+                  )}
                 </div>
-              </div>
-              <div className="modal-footer">
-                <button className="btn btn-quiet" type="button" onClick={() => setRepairDetail(null)}>Close</button>
-              </div>
+              ))}
             </div>
-          </div>
-        </div>
+          </>}
+        </Dialog>
       )}
 
-      {/* Create User Modal */}
       {showCreateUser && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered admin-create-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">Create user</h2>
-                <button className="btn-close" type="button" onClick={() => setShowCreateUser(false)} aria-label="Close" />
-              </div>
-              <div className="modal-body">
-                <form className="admin-create-form" onSubmit={handleCreateUser}>
-                  {createUserError && <div className="admin-form-error">{createUserError}</div>}
-                  <div><label className="form-label">Username *</label><input className="form-control" required value={newUser.displayName} onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })} /></div>
-                  <div><label className="form-label">Phone</label><input className="form-control" value={newUser.phoneNumber} onChange={(e) => setNewUser({ ...newUser, phoneNumber: e.target.value })} /></div>
-                  <div><label className="form-label">Date of birth</label><input className="form-control" type="date" max={yesterdayIso} value={newUser.dateOfBirth} onChange={(e) => setNewUser({ ...newUser, dateOfBirth: e.target.value })} /></div>
-                  <div className="admin-create-email-field"><label className="form-label">Email *</label><input className="form-control" type="email" required value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /></div>
-                  <div className="admin-create-password-field"><label className="form-label">Password *</label><input className="form-control" type="password" required minLength={8} value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></div>
-                  <div className="form-actions">
-                    <button className="btn btn-quiet" type="button" onClick={() => setShowCreateUser(false)}>Cancel</button>
-                    <button className="btn btn-primary" type="submit" disabled={busy}>Create user</button>
-                  </div>
-                </form>
-              </div>
+        <Dialog
+          title="Create user"
+          onClose={() => setShowCreateUser(false)}
+          busy={busy}
+          error={createUserError}
+          footer={<>
+            <button className="btn btn-quiet" disabled={busy} onClick={() => setShowCreateUser(false)}>Cancel</button>
+            <button className="btn btn-primary" type="submit" form="create-user" disabled={busy}>Create user</button>
+          </>}
+        >
+          <form id="create-user" className="admin-create-form" onSubmit={handleCreateUser}>
+            <div className="admin-full-field">
+              <label className="form-label" htmlFor="new-username">Username *</label>
+              <input id="new-username" className="form-control" required maxLength={100} value={newUser.displayName} onChange={e => setNewUser({ ...newUser, displayName: e.target.value })} />
             </div>
-          </div>
-        </div>
+            <div>
+              <label className="form-label" htmlFor="new-phone">Phone</label>
+              <input id="new-phone" className="form-control" type="tel" maxLength={20} value={newUser.phoneNumber} onChange={e => setNewUser({ ...newUser, phoneNumber: e.target.value })} />
+            </div>
+            <div>
+              <label className="form-label" htmlFor="new-dob">Date of birth</label>
+              <input id="new-dob" className="form-control" type="date" max={yesterdayIso} value={newUser.dateOfBirth} onChange={e => setNewUser({ ...newUser, dateOfBirth: e.target.value })} />
+            </div>
+            <div className="admin-full-field">
+              <label className="form-label" htmlFor="new-email">Email *</label>
+              <input id="new-email" className="form-control" type="email" required maxLength={256} value={newUser.email} onChange={e => setNewUser({ ...newUser, email: e.target.value })} />
+            </div>
+            <div className="admin-full-field">
+              <label className="form-label" htmlFor="new-password">Password *</label>
+              <input id="new-password" className="form-control" type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} />
+            </div>
+          </form>
+        </Dialog>
       )}
 
-      {/* Manage User Status Modal */}
       {editingUser && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">Manage account</h2>
-                <button className="btn-close" type="button" onClick={() => setEditingUser(null)} aria-label="Close" />
-              </div>
-              <div className="modal-body">
-                {editUserError && <div className="admin-form-error">{editUserError}</div>}
-                <p><strong>{editingUser.displayName}</strong> ({editingUser.email})</p>
-                <form onSubmit={handleUpdateUserStatus}>
-                  <label className="form-label">Account status</label>
-                  <select className="form-select" value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
-                    <option value="Active">Active</option><option value="Inactive">Inactive</option>
-                  </select>
-                  <div className="form-actions">
-                    <button className="btn btn-quiet" type="button" onClick={() => setEditingUser(null)}>Close</button>
-                    <button className="btn btn-primary" type="submit" disabled={busy}>Save status</button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Dialog
+          title="Manage account"
+          onClose={() => setEditingUser(null)}
+          busy={busy}
+          error={editUserError}
+          footer={<>
+            <button className="btn btn-quiet" disabled={busy} onClick={() => setEditingUser(null)}>Cancel</button>
+            <button className="btn btn-primary" type="submit" form="manage-account" disabled={busy}>Save status</button>
+          </>}
+        >
+          <p><strong>{editingUser.displayName}</strong><br />{editingUser.email}</p>
+          <form id="manage-account" onSubmit={handleUpdateUserStatus}>
+            <label className="form-label" htmlFor="edit-status">Account status</label>
+            <select id="edit-status" className="form-select" value={editStatus} onChange={e => setEditStatus(e.target.value)}>
+              <option value="Active">Active</option><option value="Inactive">Inactive</option>
+            </select>
+          </form>
+        </Dialog>
       )}
 
-      {/* Add/Edit Category Modal */}
       {catModal && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered admin-category-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">{catModal.id ? 'Edit service category' : 'Add service category'}</h2>
-                <button className="btn-close" type="button" onClick={() => setCatModal(null)} aria-label="Close" />
-              </div>
-              <div className="modal-body">
-                {catError && <div className="admin-form-error">{catError}</div>}
-                <form className="admin-category-form" onSubmit={handleSaveCategory}>
-                  <div><label className="form-label">Category name *</label><input className="form-control" required value={catModal.name} onChange={(e) => setCatModal({ ...catModal, name: e.target.value })} /></div>
-                  <div><label className="form-label">Description</label><textarea className="form-control" rows={3} value={catModal.description || ''} onChange={(e) => setCatModal({ ...catModal, description: e.target.value })} /></div>
-                  <div>
-                    <label className="form-check d-flex align-items-center gap-2">
-                      <input className="form-check-input mt-0" type="checkbox" checked={catModal.isActive} onChange={(e) => setCatModal({ ...catModal, isActive: e.target.checked })} />
-                      <span>Active category</span>
-                    </label>
-                  </div>
-                  <div className="form-actions">
-                    <button className="btn btn-quiet" type="button" onClick={() => setCatModal(null)}>Cancel</button>
-                    <button className="btn btn-primary" type="submit" disabled={busy}>{catModal.id ? 'Save changes' : 'Add category'}</button>
-                  </div>
-                </form>
-              </div>
+        <Dialog
+          title={catModal.id ? 'Edit service category' : 'Add service category'}
+          onClose={() => setCatModal(null)}
+          busy={busy}
+          error={catError}
+          footer={<>
+            <button className="btn btn-quiet" disabled={busy} onClick={() => setCatModal(null)}>Cancel</button>
+            <button className="btn btn-primary" type="submit" form="service-category" disabled={busy}>{catModal.id ? 'Save changes' : 'Add category'}</button>
+          </>}
+        >
+          <form id="service-category" className="admin-category-form" onSubmit={handleSaveCategory}>
+            <div>
+              <label className="form-label" htmlFor="category-name">Category name *</label>
+              <input id="category-name" className="form-control" required maxLength={100} value={catModal.name} onChange={e => setCatModal({ ...catModal, name: e.target.value })} />
             </div>
-          </div>
-        </div>
+            <div>
+              <label className="form-label" htmlFor="category-description">Description</label>
+              <textarea id="category-description" className="form-control" rows={3} maxLength={1000} value={catModal.description || ''} onChange={e => setCatModal({ ...catModal, description: e.target.value })} />
+            </div>
+            <label className="form-check d-flex align-items-center gap-2 mb-0">
+              <input className="form-check-input mt-0" type="checkbox" checked={catModal.isActive} onChange={e => setCatModal({ ...catModal, isActive: e.target.checked })} />
+              <span>Active category</span>
+            </label>
+          </form>
+        </Dialog>
       )}
 
-      {/* Delete Category Modal */}
       {deleteCat && (
-        <div className="modal fade show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} tabIndex={-1}>
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h2 className="modal-title">Delete service category?</h2>
-                <button className="btn-close" type="button" onClick={() => setDeleteCat(null)} aria-label="Close" />
-              </div>
-              <div className="modal-body">
-                <p><strong>{deleteCat.name}</strong> will be removed. This cannot be undone.</p>
-                {deleteCatError && <div className="admin-form-error">{deleteCatError}</div>}
-              </div>
-              <div className="modal-footer">
-                <button className="btn btn-quiet" type="button" onClick={() => setDeleteCat(null)}>Cancel</button>
-                <button className="btn btn-danger" type="button" disabled={busy} onClick={handleDeleteCategory}>Delete category</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Dialog
+          title="Delete service category?"
+          onClose={() => setDeleteCat(null)}
+          busy={busy}
+          error={deleteCatError}
+          footer={<>
+            <button className="btn btn-quiet" disabled={busy} onClick={() => setDeleteCat(null)}>Cancel</button>
+            <button className="btn btn-danger" disabled={busy} onClick={handleDeleteCategory}>Delete category</button>
+          </>}
+        >
+          <p>Permanently delete <strong>{deleteCat.name}</strong>?</p>
+        </Dialog>
       )}
     </section>
   );
 }
-
