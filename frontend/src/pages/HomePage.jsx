@@ -100,7 +100,7 @@ export default function HomePage() {
                   <button className="btn btn-primary w-100 quick-submit" type="submit">
                     Get started
                   </button>
-                  <p className="form-footnote">A technician in your service category can accept your request.</p>
+                  <p className="form-footnote">Compare technicians who apply and choose one for your repair.</p>
                 </form>
               </div>
               <div className="hero-card-note">
@@ -160,7 +160,7 @@ export default function HomePage() {
                 <div className="col-md-4">
                   <span className="step-icon"><Icon name="users" /></span>
                   <h3>Find the right help</h3>
-                  <p>A technician who handles your type of repair can accept the job.</p>
+                  <p>See who applied, compare their experience and choose your technician.</p>
                 </div>
                 <div className="col-md-4">
                   <span className="step-icon"><Icon name="check" /></span>

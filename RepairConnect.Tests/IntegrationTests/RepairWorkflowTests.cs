@@ -43,16 +43,79 @@ public sealed class RepairWorkflowTests
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
         var path = $"/api/repair-requests/{id}";
         Assert.Contains("Fridge stopped cooling", await worker.GetStringAsync("/api/repair-requests/board"));
-        var schedule = new { scheduledDate = "2027-01-10" };
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/accept", schedule)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsJsonAsync(path + "/accept", schedule)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsJsonAsync(path + "/accept", schedule)).StatusCode);
+        var schedule = new { proposedDate = DateOnly.FromDateTime(DateTime.Today.AddDays(2)) };
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/applications", schedule)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsJsonAsync(path + "/applications", schedule)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsJsonAsync(path + "/applications", schedule)).StatusCode);
+        Assert.Empty(await worker.GetFromJsonAsync<JsonElement[]>("/api/repair-requests/jobs") ?? []);
+        Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsync(path + "/start", null)).StatusCode);
+        var selection = path + $"/applications/{technician.Id}/select";
+        Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsync(selection, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsync(selection, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(selection, null)).StatusCode);
         Assert.Contains("Accepted", await owner.GetStringAsync("/api/repair-requests/mine"));
         Assert.Equal(HttpStatusCode.Conflict, (await worker.PostAsync(path + "/complete", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsync(path + "/start", null)).StatusCode);
         Assert.Contains("InProgress", await owner.GetStringAsync("/api/repair-requests/mine"));
         Assert.Equal(HttpStatusCode.NoContent, (await worker.PostAsync(path + "/complete", null)).StatusCode);
         Assert.Contains("Completed", await owner.GetStringAsync("/api/repair-requests/mine"));
+    }
+
+    [Fact]
+    public async Task OwnerComparesTwoApplicantsAndChoosesTheSecond()
+    {
+        using var factory = new ApiTestFactory();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
+        var category = new ServiceCategory { Name = "Carpentry", IsActive = true };
+        var first = await db.Users.SingleAsync(u => u.DisplayName == "technician");
+        var second = await db.Users.SingleAsync(u => u.DisplayName == "otheradmin");
+        second.Roles = UserRoles.Technician | UserRoles.Client;
+        foreach (var user in new[] { first, second })
+        {
+            db.TechnicianCategories.Add(new TechnicianCategory {
+                Category = category,
+                Technician = new TechnicianProfile { User = user, Specialization = "Cabinet repairs",
+                    YearsOfExperience = user == first ? 2 : 8, Bio = "Solid wood restoration", Status = VerificationStatus.Approved }
+            });
+        }
+        await db.SaveChangesAsync();
+
+        using var owner = factory.CreateClient();
+        using var firstTech = factory.CreateClient();
+        using var secondTech = factory.CreateClient();
+        await Login(owner, "client");
+        await Login(firstTech, first.DisplayName);
+        await Login(secondTech, second.DisplayName);
+        var posted = await owner.PostAsJsonAsync("/api/repair-requests", new {
+            categoryId = category.Id, title = "Cabinet door", description = "Broken hinge", serviceLocation = "Kigali", urgency = "Medium"
+        });
+        posted.EnsureSuccessStatusCode();
+        var id = (await posted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        var path = $"/api/repair-requests/{id}";
+        (await firstTech.PostAsJsonAsync(path + "/applications", new { })).EnsureSuccessStatusCode();
+        (await secondTech.PostAsJsonAsync(path + "/applications", new { message = "I can replace the hinge." })).EnsureSuccessStatusCode();
+        var open = Assert.Single((await owner.GetFromJsonAsync<JsonElement[]>("/api/repair-requests/mine"))!);
+        Assert.Equal("Open", open.GetProperty("status").GetString());
+        var applicants = open.GetProperty("applicants").EnumerateArray().ToArray();
+        Assert.Equal(2, applicants.Length);
+        var profile = applicants.Single(p => p.GetProperty("technicianId").GetInt32() == second.Id);
+        Assert.Equal(8, profile.GetProperty("yearsOfExperience").GetInt32());
+        Assert.Equal("Solid wood restoration", profile.GetProperty("bio").GetString());
+        Assert.Equal("I can replace the hinge.", profile.GetProperty("message").GetString());
+        Assert.Empty((await secondTech.GetFromJsonAsync<JsonElement[]>("/api/repair-requests/mine"))!);
+        var board = await firstTech.GetFromJsonAsync<JsonElement>("/api/repair-requests/board");
+        Assert.True(board.GetProperty("openRepairs")[0].GetProperty("hasApplied").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PostAsync(path + "/applications/999999/select", null)).StatusCode);
+        (await owner.PostAsync(path + $"/applications/{second.Id}/select", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(path + $"/applications/{first.Id}/select", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await firstTech.PostAsync(path + "/start", null)).StatusCode);
+        Assert.Empty((await firstTech.GetFromJsonAsync<JsonElement[]>("/api/repair-requests/jobs"))!);
+        var job = Assert.Single((await secondTech.GetFromJsonAsync<JsonElement[]>("/api/repair-requests/jobs"))!);
+        Assert.Equal(id, job.GetProperty("repairRequestId").GetInt32());
+        Assert.Contains("Repair filled", await firstTech.GetStringAsync("/api/notifications"));
+        Assert.Contains("Selected for a repair", await secondTech.GetStringAsync("/api/notifications"));
     }
 
     [Fact]
@@ -149,7 +212,7 @@ public sealed class RepairWorkflowTests
     }
 
     [Fact]
-    public async Task Technician_DeclineAndAccept_NotifiesClientAndSupportsNotificationsManagement()
+    public async Task TechnicianInvitationAndApplication_NotifyAndSupportNotificationsManagement()
     {
         using var factory = new ApiTestFactory();
         using var scope = factory.Services.CreateScope();
@@ -181,16 +244,22 @@ public sealed class RepairWorkflowTests
         Assert.Equal(HttpStatusCode.NoContent, declineRes.StatusCode);
         Assert.Equal(RepairRequestStatus.Open, (await db.RepairRequests.AsNoTracking().SingleAsync(r => r.Id == id)).Status);
 
-        // Another accept works and notifies client
-        var acceptRes = await worker.PostAsJsonAsync($"/api/repair-requests/{id}/accept", new { note = "I can come at 10am" });
-        Assert.Equal(HttpStatusCode.NoContent, acceptRes.StatusCode);
+        // The same technician can apply for a different request.
+        var second = await owner.PostAsJsonAsync("/api/repair-requests", new {
+            categoryId = service.Id, title = "Washer repair", description = "Loose pump",
+            serviceLocation = "Kigali", urgency = "Medium"
+        });
+        second.EnsureSuccessStatusCode();
+        var secondId = (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        var response = await worker.PostAsJsonAsync($"/api/repair-requests/{secondId}/applications", new { message = "I can come at 10am" });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
         // Client sees notification via API and can mark read + delete
         var notes = await owner.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
         Assert.NotNull(notes);
-        var acceptedNote = notes.First(n => n.GetProperty("title").GetString() == "Repair Request Accepted");
-        Assert.Contains("I can come at 10am", acceptedNote.GetProperty("message").GetString());
-        var noteId = acceptedNote.GetProperty("id").GetInt32();
+        var applicantNote = notes.Single(n => n.GetProperty("title").GetString() == "New repair applicant");
+        Assert.EndsWith($"#request-{secondId}", applicantNote.GetProperty("link").GetString());
+        var noteId = applicantNote.GetProperty("id").GetInt32();
 
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsync("/api/notifications/read-all", null)).StatusCode);
         var afterRead = await owner.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
@@ -310,7 +379,7 @@ public sealed class RepairWorkflowTests
         });
         Assert.Equal(HttpStatusCode.NoContent, assignRes.StatusCode);
 
-        // Technician sees assignment notification and assignment on board API, and accepts it
+        // Technician sees assignment notification and assignment on board API, and can apply to the client
         var techBoard = await worker.GetFromJsonAsync<JsonElement>("/api/repair-requests/board");
         var pending = techBoard.GetProperty("pendingAssignments").EnumerateArray().ToList();
         Assert.Contains(pending, p => p.GetProperty("id").GetInt32() == repairId && p.GetProperty("title").GetString() == "Pipe burst");
@@ -318,8 +387,11 @@ public sealed class RepairWorkflowTests
         var techNotes = await worker.GetFromJsonAsync<List<JsonElement>>("/api/notifications");
         Assert.Contains(techNotes!, n => n.GetProperty("title").GetString() == "Repair Assignment Request");
 
-        var acceptRes = await worker.PostAsJsonAsync($"/api/repair-requests/{repairId}/accept", new { });
-        Assert.Equal(HttpStatusCode.NoContent, acceptRes.StatusCode);
+        var application = await worker.PostAsJsonAsync($"/api/repair-requests/{repairId}/applications", new { });
+        Assert.Equal(HttpStatusCode.NoContent, application.StatusCode);
+        Assert.Equal(RepairRequestStatus.Open, await db.RepairRequests.Where(r => r.Id == repairId).Select(r => r.Status).SingleAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/repair-requests/{repairId}/applications/{techFree.Id}/select", null)).StatusCode);
+        Assert.Equal(1, await db.Bookings.CountAsync(b => b.RepairRequestId == repairId && b.Status == BookingStatus.Accepted));
     }
 
     private static async Task Login(HttpClient client, string name)

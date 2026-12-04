@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
 
 function formatDate(value) {
   if (!value) return '';
-  const d = new Date(value);
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00' : value);
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
@@ -13,6 +13,142 @@ function formatDateTime(value) {
   if (!value) return '';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function JobApplication({ item, busy, onApply, onDecline }) {
+  const suggested = item.assignedScheduledDate || item.preferredDate;
+  const [today] = useState(() => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  });
+
+  if (!item.isEligible) return <small>Requires {item.categoryName} approval</small>;
+  if (item.hasApplied) {
+    return <small className="board-eligibility">Applied · Awaiting client selection</small>;
+  }
+
+  function apply(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    onApply(item.id, {
+      proposedDate: form.get('proposedDate') || null,
+      message: form.get('message').trim() || null,
+    });
+  }
+
+  return (
+    <>
+      <details className="job-application">
+        <summary className="btn btn-primary btn-sm">Apply for job</summary>
+        <form onSubmit={apply}>
+          <label>Message to client (optional)
+            <textarea name="message" className="form-control" rows={2} maxLength={1000} />
+          </label>
+          <label>Proposed date (optional)
+            <input type="date" name="proposedDate" className="form-control" min={today}
+              defaultValue={suggested >= today ? suggested : ''} />
+          </label>
+          <button className="btn btn-primary btn-sm" disabled={busy}>Send application</button>
+        </form>
+      </details>
+      <details>
+        <summary className="small text-muted">{item.isAdminAssignment ? 'Decline invitation' : 'Not available?'}</summary>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          onDecline(item.id, new FormData(event.currentTarget).get('reason').trim());
+        }}>
+          <label>Reason (optional)
+            <input name="reason" className="form-control" maxLength={1000} />
+          </label>
+          <button className="btn btn-outline-secondary btn-sm" disabled={busy}>Decline</button>
+        </form>
+      </details>
+    </>
+  );
+}
+
+function RepairApplicants({ applicants, busy, onSelect }) {
+  if (!applicants.length) return <p className="mb-0">Waiting for technicians to apply.</p>;
+
+  return (
+    <section className="repair-applicants" aria-label="Technician applicants">
+      <h4>Applicants ({applicants.length})</h4>
+      <div className="posted-grid">
+        {applicants.map((person) => (
+          <article className="posted-card" key={person.technicianId}>
+            <div className="applicant-heading">
+              <strong>{person.name}</strong>
+              <small>{person.yearsOfExperience} {person.yearsOfExperience === 1 ? 'year' : 'years'} of experience</small>
+            </div>
+            <span className="applicant-specialty">{person.specialization}</span>
+            {person.bio && <p>{person.bio}</p>}
+            {person.message && <blockquote aria-label="Application message">{person.message}</blockquote>}
+            {person.proposedDate && <small>Proposed date · {formatDate(person.proposedDate)}</small>}
+            <button type="button" className="btn btn-primary btn-sm mt-auto align-self-start"
+              disabled={busy} onClick={() => onSelect(person.technicianId)}>
+              Choose technician
+            </button>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ClientRequestRow({ item, expanded, onToggle, busy, onSelect }) {
+  const row = useRef(null);
+  const booking = item.activeBooking;
+  const isOpen = item.status === 'Open';
+  const status = booking?.status === 'InProgress' ? 'In progress' : item.status;
+  const rowId = `request-${item.id}`;
+
+  useEffect(() => {
+    if (expanded) {
+      const { top } = row.current.getBoundingClientRect();
+      if (top < 0 || top >= window.innerHeight) row.current.scrollIntoView({ block: 'start' });
+    }
+  }, [expanded]);
+
+  return (
+    <article id={rowId} className="client-request" ref={row} aria-labelledby={`${rowId}-title`}>
+      <header className="request-summary">
+        <h3 id={`${rowId}-title`}>{item.title}</h3>
+        <span className="repair-status" data-status={item.status}>{status}</span>
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={onToggle}
+          aria-expanded={expanded} aria-controls={`${rowId}-details`} aria-describedby={`${rowId}-title`}>
+          {expanded ? 'Hide details' : 'View details'}
+        </button>
+      </header>
+      <div id={`${rowId}-details`} className="request-details" hidden={!expanded}>
+        {expanded && (
+          <>
+            <p>{item.description}</p>
+            <dl className="request-facts">
+              <div><dt>Service</dt><dd>{item.categoryName}</dd></div>
+              <div><dt>Location</dt><dd>{item.serviceLocation}</dd></div>
+              <div><dt>Urgency</dt><dd>{item.urgency}</dd></div>
+              {item.preferredDate && <div><dt>Preferred date</dt><dd>{formatDate(item.preferredDate)}</dd></div>}
+            </dl>
+            {item.imageUrl && (
+              <a href={item.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
+                <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
+              </a>
+            )}
+            {isOpen ? (
+              <RepairApplicants applicants={item.applicants || []} busy={busy} onSelect={onSelect} />
+            ) : booking && (
+              <div className="request-booking">
+                <h4>Your technician</h4>
+                <strong>{booking.technicianName}</strong>
+                {booking.scheduledDate && <p>Scheduled for {formatDate(booking.scheduledDate)}</p>}
+                {booking.responseNote && <p>{booking.responseNote}</p>}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
 }
 
 export default function RepairWorkspace({
@@ -25,12 +161,9 @@ export default function RepairWorkspace({
   onReload,
 }) {
   const { showToast } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [busyKey, setBusyKey] = useState('');
-  const [dates, setDates] = useState({});
-  const [notes, setNotes] = useState({});
-  const [declineNotes, setDeclineNotes] = useState({});
-  const todayIso = new Date().toISOString().split('T')[0];
-
   const runAction = async (key, fn, message) => {
     setBusyKey(key);
     try {
@@ -47,7 +180,7 @@ export default function RepairWorkspace({
   if (panel === 'notifications') {
     const hasUnread = notifications.some((n) => !n.isRead);
     return (
-      <section className="panel board-section" aria-labelledby="notifications-heading">
+      <section className="board-section" aria-labelledby="notifications-heading">
         <header className="board-heading">
           <h2 id="notifications-heading">Notifications</h2>
           {hasUnread && (
@@ -117,44 +250,28 @@ export default function RepairWorkspace({
     const matching = openRepairs.filter((r) => r.isEligible);
     const other = openRepairs.filter((r) => !r.isEligible);
 
-    const acceptRepair = async (item) => {
-      const scheduledDate = dates[item.id] ?? item.assignedScheduledDate ?? item.preferredDate ?? '';
-      const note = notes[item.id] || '';
-      await runAction(
-        `accept-${item.id}`,
-        async () => {
-          await api.post(`/api/repair-requests/${item.id}/accept`, {
-            scheduledDate: scheduledDate || null,
-            note: note.trim() || null,
-          });
-          setPanel('jobs');
-        },
-        'Repair approved & accepted!'
-      );
-    };
-
-    const declineRepair = async (item) => {
-      await runAction(
-        `decline-${item.id}`,
-        () => api.post(`/api/repair-requests/${item.id}/decline`, { note: declineNotes[item.id]?.trim() || null }),
-        'Repair declined.'
-      );
-    };
+    const applyForJob = (id, application) => runAction(
+      `apply-${id}`, () => api.post(`/api/repair-requests/${id}/applications`, application),
+      'Application sent to the client.'
+    );
+    const declineJob = (id, note) => runAction(
+      `decline-${id}`, () => api.post(`/api/repair-requests/${id}/decline`, { note }), 'Repair declined.'
+    );
 
     return (
       <>
         {pendingAssignments.length > 0 && (
-          <section className="board-section panel mb-3">
+          <section className="board-section">
             <header className="board-heading">
-              <h2>Assigned to you by Admin</h2>
-              <span>{pendingAssignments.length} awaiting response</span>
+              <h2>Admin invitations</h2>
+              <span>{pendingAssignments.length} invited</span>
             </header>
             <div className="posted-grid">
               {pendingAssignments.map((item) => (
-                <article key={item.id} className="posted-card border-primary">
+                <article key={item.id} id={`request-${item.id}`} className="posted-card border-primary">
                   <header>
                     <span>{item.categoryName}</span>
-                    <small className="text-primary fw-semibold">Admin assignment · {item.urgency} urgency</small>
+                    <small className="text-primary fw-semibold">Invitation · {item.urgency} urgency</small>
                   </header>
                   <h3>{item.title}</h3>
                   <p>{item.description}</p>
@@ -166,57 +283,14 @@ export default function RepairWorkspace({
                       <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
                     </a>
                   )}
-                  <form onSubmit={(e) => { e.preventDefault(); acceptRepair(item); }}>
-                    <label>
-                      Service date
-                      <input
-                        type="date"
-                        className="form-control mt-1"
-                        min={todayIso}
-                        value={dates[item.id] ?? item.assignedScheduledDate ?? item.preferredDate ?? ''}
-                        onChange={(e) => setDates({ ...dates, [item.id]: e.target.value })}
-                      />
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      maxLength={1000}
-                      placeholder="Response note for client (optional)"
-                      value={notes[item.id] || ''}
-                      onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })}
-                    />
-                    <button className="btn btn-primary btn-sm" disabled={busyKey === `accept-${item.id}`}>
-                      Approve &amp; accept
-                    </button>
-                  </form>
-                  <details className="mt-1">
-                    <summary className="small text-muted">Cannot take this assignment?</summary>
-                    <div className="d-grid gap-1 mt-1">
-                      <input
-                        type="text"
-                        className="form-control"
-                        maxLength={1000}
-                        placeholder="Reason for declining (optional)"
-                        value={declineNotes[item.id] || ''}
-                        onChange={(e) => setDeclineNotes({ ...declineNotes, [item.id]: e.target.value })}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-outline-danger btn-sm"
-                        disabled={busyKey === `decline-${item.id}`}
-                        onClick={() => declineRepair(item)}
-                      >
-                        Decline
-                      </button>
-                    </div>
-                  </details>
+                  <JobApplication item={item} busy={Boolean(busyKey)} onApply={applyForJob} onDecline={declineJob} />
                 </article>
               ))}
             </div>
           </section>
         )}
 
-        <section className="board-section panel">
+        <section className="board-section">
           <header className="board-heading">
             <h2>Posted repairs</h2>
             <span>
@@ -233,7 +307,7 @@ export default function RepairWorkspace({
               <button type="button" className="text-button fw-semibold" onClick={() => setPanel('technician')}>
                 apply for additional categories
               </button>{' '}
-              to accept the requests listed below.
+              to apply for these jobs.
             </div>
           ) : null}
 
@@ -253,50 +327,7 @@ export default function RepairWorkspace({
                     <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
                   </a>
                 )}
-                <form onSubmit={(e) => { e.preventDefault(); acceptRepair(item); }}>
-                  <details>
-                    <summary>Set service date &amp; message</summary>
-                    <input
-                      type="date"
-                      className="form-control mt-1"
-                      min={todayIso}
-                      value={dates[item.id] ?? item.preferredDate ?? ''}
-                      onChange={(e) => setDates({ ...dates, [item.id]: e.target.value })}
-                    />
-                    <input
-                      type="text"
-                      className="form-control mt-1"
-                      maxLength={1000}
-                      placeholder="Optional message to client"
-                      value={notes[item.id] || ''}
-                      onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })}
-                    />
-                  </details>
-                  <button className="btn btn-primary btn-sm" disabled={busyKey === `accept-${item.id}`}>
-                    Approve &amp; accept
-                  </button>
-                </form>
-                <details className="mt-1">
-                  <summary className="small text-muted">Decline / not available</summary>
-                  <div className="d-grid gap-1 mt-1">
-                    <input
-                      type="text"
-                      className="form-control"
-                      maxLength={1000}
-                      placeholder="Reason (optional)"
-                      value={declineNotes[item.id] || ''}
-                      onChange={(e) => setDeclineNotes({ ...declineNotes, [item.id]: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-outline-secondary btn-sm"
-                      disabled={busyKey === `decline-${item.id}`}
-                      onClick={() => declineRepair(item)}
-                    >
-                      Decline
-                    </button>
-                  </div>
-                </details>
+                <JobApplication item={item} busy={Boolean(busyKey)} onApply={applyForJob} onDecline={declineJob} />
               </article>
             ))}
 
@@ -330,52 +361,54 @@ export default function RepairWorkspace({
 
   if (panel === 'jobs') {
     return (
-      <section className="panel board-section">
-        <h2>My repair jobs</h2>
+      <section className="board-section">
+        <header className="board-heading"><h2>My repair jobs</h2></header>
         {jobs.length === 0 ? (
-          <p className="mb-0">You haven’t accepted a repair yet.</p>
+          <p className="mb-0">Your jobs appear here when a client chooses you.</p>
         ) : (
-          jobs.map((job) => (
-            <article key={job.bookingId} className="panel repair-panel">
-              <div className="repair-section-head">
-                <h3>{job.title}</h3>
-                <span className="badge text-bg-light">
-                  {job.status === 'InProgress' ? 'In progress' : job.status}
-                </span>
-              </div>
-              <p className="mb-0">
-                {job.categoryName} · {job.serviceLocation} · Client: {job.clientName}
-              </p>
-              <p>{job.description}</p>
-              {job.scheduledDate && <small>Scheduled date: {formatDate(job.scheduledDate)}</small>}
-              {job.responseNote && <small>Note: {job.responseNote}</small>}
-              {job.imageUrl && (
-                <a href={job.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
-                  <img src={job.imageUrl} alt={job.title} className="repair-thumb" />
-                </a>
-              )}
-              {(job.status === 'Accepted' || job.status === 'InProgress') && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busyKey === `job-${job.repairRequestId}`}
-                  onClick={() =>
-                    runAction(
-                      `job-${job.repairRequestId}`,
-                      () =>
-                        api.post(
-                          `/api/repair-requests/${job.repairRequestId}/${job.status === 'Accepted' ? 'start' : 'complete'}`,
-                          {}
-                        ),
-                      job.status === 'Accepted' ? 'Repair started.' : 'Repair marked as completed!'
-                    )
-                  }
-                >
-                  {job.status === 'Accepted' ? 'Start repair' : 'Mark completed'}
-                </button>
-              )}
-            </article>
-          ))
+          <div className="workspace-card-grid">
+            {jobs.map((job) => (
+              <article key={job.bookingId} className="panel repair-panel">
+                <div className="repair-section-head">
+                  <h3>{job.title}</h3>
+                  <span className="badge text-bg-light">
+                    {job.status === 'InProgress' ? 'In progress' : job.status}
+                  </span>
+                </div>
+                <p className="mb-0">
+                  {job.categoryName} · {job.serviceLocation} · Client: {job.clientName}
+                </p>
+                <p>{job.description}</p>
+                {job.scheduledDate && <small>Scheduled date: {formatDate(job.scheduledDate)}</small>}
+                {job.responseNote && <small>Note: {job.responseNote}</small>}
+                {job.imageUrl && (
+                  <a href={job.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
+                    <img src={job.imageUrl} alt={job.title} className="repair-thumb" />
+                  </a>
+                )}
+                {(job.status === 'Accepted' || job.status === 'InProgress') && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busyKey === `job-${job.repairRequestId}`}
+                    onClick={() =>
+                      runAction(
+                        `job-${job.repairRequestId}`,
+                        () =>
+                          api.post(
+                            `/api/repair-requests/${job.repairRequestId}/${job.status === 'Accepted' ? 'start' : 'complete'}`,
+                            {}
+                          ),
+                        job.status === 'Accepted' ? 'Repair started.' : 'Repair marked as completed!'
+                      )
+                    }
+                  >
+                    {job.status === 'Accepted' ? 'Start repair' : 'Mark completed'}
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
         )}
       </section>
     );
@@ -383,7 +416,7 @@ export default function RepairWorkspace({
 
   // Default: My requests (client)
   return (
-    <section className="panel client-requests repair-section">
+    <section className="client-requests">
       <div className="repair-section-head">
         <h2>My requests</h2>
         <Link className="btn btn-primary" to="/explore">Request a repair</Link>
@@ -391,44 +424,24 @@ export default function RepairWorkspace({
       {mine.length === 0 ? (
         <p className="mb-0">No repair requests yet.</p>
       ) : (
-        mine.map((item) => {
-          const booking = item.activeBooking;
-          const status =
-            booking?.status === 'InProgress'
-              ? 'In progress'
-              : booking?.status === 'Pending'
-              ? 'Technician matched (awaiting response)'
-              : booking?.status || item.status;
-          return (
-            <article key={item.id} id={`request-${item.id}`} className="panel repair-panel">
-              <div className="repair-section-head">
-                <h3>{item.title}</h3>
-                <span className="badge text-bg-light">{status}</span>
-              </div>
-              <small>
-                {item.categoryName} · {item.serviceLocation} · {item.urgency} urgency
-                {item.preferredDate ? ` · Preferred ${formatDate(item.preferredDate)}` : ''}
-              </small>
-              <p>{item.description}</p>
-              {item.imageUrl && (
-                <a href={item.imageUrl} target="_blank" rel="noreferrer" className="repair-image-link">
-                  <img src={item.imageUrl} alt={item.title} className="repair-thumb" />
-                </a>
-              )}
-              {booking ? (
-                <>
-                  <p>
-                    Technician: <strong>{booking.technicianName}</strong>
-                    {booking.scheduledDate && <span> · Scheduled {formatDate(booking.scheduledDate)}</span>}
-                  </p>
-                  {booking.responseNote && <small className="text-muted">Note: {booking.responseNote}</small>}
-                </>
-              ) : (
-                item.status === 'Open' && <p>Waiting for a technician to accept.</p>
-              )}
-            </article>
-          );
-        })
+        <div className="panel client-request-list">
+          {mine.map((item) => {
+            const hash = `#request-${item.id}`;
+            const expanded = location.hash === hash;
+            return (
+              <ClientRequestRow key={item.id} item={item} expanded={expanded} busy={Boolean(busyKey)}
+                onToggle={() => navigate(
+                  { pathname: location.pathname, search: location.search, hash: expanded ? '' : hash },
+                  { replace: true, preventScrollReset: true }
+                )}
+                onSelect={(id) => runAction(
+                  `select-${item.id}`,
+                  () => api.post(`/api/repair-requests/${item.id}/applications/${id}/select`, {}),
+                  'Technician booked.'
+                )} />
+            );
+          })}
+        </div>
       )}
     </section>
   );

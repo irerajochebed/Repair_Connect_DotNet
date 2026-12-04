@@ -222,7 +222,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
         scheduledDate: preferredDate || null,
         note: assignNotes[technicianUserId]?.trim() || null,
       });
-      showToast('Technician assigned and notified.');
+      showToast('Invitation sent to the technician.');
       await Promise.all([openRepairModal(repairId), loadRepairs(), loadMetrics(), onReloadNotifications()]);
     } catch (err) {
       setRepairDetailError(err.message);
@@ -578,7 +578,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                       <td>
                         {r.status === 'Open' ? (
                           r.bookingStatus === 'Pending' && r.assignedTechnicianName ? (
-                            <><span className="status-badge warning">Assigned (Pending)</span><span className="admin-secondary">Awaiting {r.assignedTechnicianName}</span></>
+                            <><span className="status-badge warning">Invited</span><span className="admin-secondary">{r.assignedTechnicianName}</span></>
                           ) : (
                             <><span className="status-badge warning">Open</span><span className="admin-secondary">{r.declinedCount > 0 ? `${r.declinedCount} declined` : 'No technician response yet'}</span></>
                           )
@@ -786,7 +786,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
                             disabled={busy}
                             onClick={() => handleAssignTech(repairDetail.id, t.userId, repairDetail.preferredDate)}
                           >
-                            {t.hasDeclinedThisRequest ? 'Re-assign & notify' : 'Assign & notify'}
+                            {t.hasDeclinedThisRequest ? 'Invite again' : 'Invite technician'}
                           </button>
                         </div>
                       )}

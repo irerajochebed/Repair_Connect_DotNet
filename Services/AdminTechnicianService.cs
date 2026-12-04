@@ -185,7 +185,7 @@ public class AdminTechnicianService : IAdminTechnicianService
             await _notificationService.CreateNotificationAsync(
                 userId,
                 "Technician Application Approved",
-                "Congratulations! Your technician application has been approved. You can now access the Repair Board to accept jobs.",
+                "Congratulations! Your technician application has been approved. You can now access the Repair Board to apply for jobs.",
                 "/Dashboard?panel=board",
                 cancellationToken);
         }

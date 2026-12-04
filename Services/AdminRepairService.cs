@@ -355,7 +355,7 @@ public class AdminRepairService(RepairConnectDbContext context, INotificationSer
         await notificationService.CreateNotificationAsync(
             technician.UserId,
             "Repair Assignment Request",
-            $"Admin matched you to '{repair.Title}' ({repair.Category.Name}) in {repair.ServiceLocation}{datePart}.{notePart} Please accept or decline on your Repair board.",
+            $"Admin matched you to '{repair.Title}' ({repair.Category.Name}) in {repair.ServiceLocation}{datePart}.{notePart} Apply on your Repair board if you would like the client to consider you.",
             $"/Dashboard?panel=board#request-{repair.Id}",
             cancellationToken);
 

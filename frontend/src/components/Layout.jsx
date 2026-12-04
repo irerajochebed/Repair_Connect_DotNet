@@ -33,7 +33,7 @@ export default function Layout({ children, workspace = false, pageSurface = fals
   };
 
   return (
-    <div className={`d-flex flex-column min-vh-100 ${backoffice ? 'backoffice-page' : ''}`}>
+    <div className={`d-flex flex-column min-vh-100 ${backoffice ? 'backoffice-page' : workspace ? 'member-workspace-page' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to content</a>
 
       <header className="site-header">
