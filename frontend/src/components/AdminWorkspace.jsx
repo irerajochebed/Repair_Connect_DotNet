@@ -7,16 +7,24 @@ import Dialog from './Dialog';
 
 const emptyUser = { displayName: '', phoneNumber: '', dateOfBirth: '', email: '', password: '' };
 
-function fmtDate(val) {
-  if (!val) return '—';
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+function parseDate(val, assumeUtc = true) {
+  if (!val) return null;
+  const s = String(val);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00`);
+  if (assumeUtc && s.includes('T') && !/(Z|[+-]\d{2}:\d{2})$/i.test(s)) {
+    return new Date(`${s}Z`);
+  }
+  return new Date(s);
 }
 
-function fmtDateTime(val) {
-  if (!val) return '';
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+function fmtDate(val) {
+  const d = parseDate(val);
+  return !d || Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function fmtDateTime(val, assumeUtc = true) {
+  const d = parseDate(val, assumeUtc);
+  return !d || Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function StatusBadge({ value }) {
