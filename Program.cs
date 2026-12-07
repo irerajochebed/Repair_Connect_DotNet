@@ -27,14 +27,18 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddScoped<ApiAntiforgeryFilter>();
+// Cookies are HTTPS-only in Production. A server reached over plain http://IP:port sets
+// Security__HttpsOnlyCookies=false so sign-in still works; the cookies stay HttpOnly and SameSite.
+var httpsOnlyCookies = builder.Configuration.GetValue("Security:HttpsOnlyCookies", builder.Environment.IsProduction());
+var cookieSecurePolicy = httpsOnlyCookies ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
     options.Cookie.Name = "RepairConnect.Csrf";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
-    options.Cookie.SecurePolicy = builder.Environment.IsProduction()
-        ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+    options.Cookie.SecurePolicy = cookieSecurePolicy;
 });
 
 // 2. Web API Controllers (No Razor Pages — pure JSON API)
@@ -76,8 +80,7 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         options.Cookie.Name = "RepairConnect.Auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = builder.Environment.IsProduction()
-            ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = cookieSecurePolicy;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
         // Pure API: return 401/403 JSON instead of redirecting to HTML login pages
@@ -114,8 +117,7 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         options.Cookie.Name = "RepairConnect.2FA";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
-        options.Cookie.SecurePolicy = builder.Environment.IsProduction()
-            ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = cookieSecurePolicy;
         options.ExpireTimeSpan = TimeSpan.FromMinutes(5);
         options.SlidingExpiration = false;
         options.Events.OnRedirectToLogin = context => ApiJsonError(context, 401, "Authentication required.");
@@ -191,6 +193,13 @@ if (!app.Environment.IsEnvironment("Testing"))
     {
         app.Logger.LogError(exception, "Initial data could not be loaded. Check the database configuration and migrations.");
     }
+}
+
+// Swagger is always on in Development; a server turns it on with Swagger__Enabled=true
+if (!app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Swagger:Enabled"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
 }
 
 app.UseHttpsRedirection();
