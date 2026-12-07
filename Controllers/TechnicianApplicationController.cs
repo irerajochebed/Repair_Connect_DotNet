@@ -21,6 +21,7 @@ public sealed class TechnicianApplicationController(ITechnicianApplicationServic
     }
 
     [HttpPost]
+    [AuditAction("TechnicianApplicationSubmitted", "TechnicianProfile")]
     [Authorize(Roles = "Client")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(12 * 1024 * 1024)]
@@ -37,6 +38,7 @@ public sealed class TechnicianApplicationController(ITechnicianApplicationServic
     public sealed record CategoryRequest(int[] CategoryIds);
 
     [HttpPost("categories")]
+    [AuditAction("TechnicianCategoriesAdded", "TechnicianProfile")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> AddCategories(CategoryRequest request, CancellationToken ct) =>
         ToActionResult(await applications.AddCategoriesAsync(CurrentUserId, request.CategoryIds, ct));
@@ -54,6 +56,7 @@ public sealed class TechnicianApplicationController(ITechnicianApplicationServic
     public sealed record AvailabilityUpdateRequest(AvailabilityStatus Status);
 
     [HttpPut("availability")]
+    [AuditAction("AvailabilityChanged", "TechnicianProfile")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> UpdateAvailability([FromBody] AvailabilityUpdateRequest request, CancellationToken ct) =>
         ToActionResult(await applications.UpdateAvailabilityAsync(CurrentUserId, request.Status, ct));

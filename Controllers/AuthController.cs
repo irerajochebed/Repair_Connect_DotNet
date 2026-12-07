@@ -23,6 +23,7 @@ public class AuthController : ControllerBase
     private readonly IAccountCreationService _accountCreation;
     private readonly IUserClaimsPrincipalFactory<ApplicationUser> _claimsFactory;
     private readonly IAntiforgery _antiforgery;
+    private readonly IAuditLogService _audit;
 
     private const string AuthenticatorIssuer = "RepairConnect";
     private const string RememberMeItem = "rc.rememberMe";
@@ -43,12 +44,14 @@ public class AuthController : ControllerBase
         UserManager<ApplicationUser> userManager,
         IAccountCreationService accountCreation,
         IUserClaimsPrincipalFactory<ApplicationUser> claimsFactory,
-        IAntiforgery antiforgery)
+        IAntiforgery antiforgery,
+        IAuditLogService audit)
     {
         _userManager = userManager;
         _accountCreation = accountCreation;
         _claimsFactory = claimsFactory;
         _antiforgery = antiforgery;
+        _audit = audit;
     }
 
     [HttpGet("csrf")]
@@ -103,6 +106,7 @@ public class AuthController : ControllerBase
         var principal = await _claimsFactory.CreateAsync(user);
         await HttpContext.SignInAsync(IdentityConstants.ApplicationScheme, principal,
             new AuthenticationProperties { IsPersistent = false });
+        await _audit.LogAsync("AccountRegistered", user.Id, "User", user.Id);
 
         return Created("/api/auth/me", ToAuthUserVm(user));
     }
@@ -120,6 +124,8 @@ public class AuthController : ControllerBase
 
         if (user == null || user.Status == UserStatus.Inactive)
         {
+            await _audit.LogAsync("LoginFailed", user?.Id, "User", user?.Id,
+                user == null ? $"Unknown email: {request.Email.Trim()}" : "Inactive account");
             return BadRequest(new ProblemDetails
             {
                 Title = "Authentication Failed",
@@ -131,6 +137,7 @@ public class AuthController : ControllerBase
         var isPasswordValid = await _userManager.CheckPasswordAsync(user, request.Password);
         if (!isPasswordValid)
         {
+            await _audit.LogAsync("LoginFailed", user.Id, "User", user.Id, "Wrong password");
             return BadRequest(new ProblemDetails
             {
                 Title = "Authentication Failed",
@@ -154,12 +161,14 @@ public class AuthController : ControllerBase
             pendingProperties.Items[RememberMeItem] = request.RememberMe ? "1" : "0";
             pendingProperties.Items[AttemptsItem] = "0";
             await HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, pendingPrincipal, pendingProperties);
+            await _audit.LogAsync("TwoFactorCodeRequested", user.Id, "User", user.Id, "Password accepted, waiting for code");
 
             return Ok(new LoginTwoFactorRequiredVm { Email = user.Email ?? string.Empty });
         }
 
         await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
         await SignInUserAsync(user, request.RememberMe);
+        await _audit.LogAsync("LoginSucceeded", user.Id, "User", user.Id, "Password");
         return Ok(ToAuthUserVm(user));
     }
 
@@ -192,6 +201,7 @@ public class AuthController : ControllerBase
                 : 1;
             if (attempts >= MaxTwoFactorAttempts)
             {
+                await _audit.LogAsync("TwoFactorLocked", user.Id, "User", user.Id, $"{attempts} wrong codes");
                 await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
                 return Error(StatusCodes.Status401Unauthorized, "Too many attempts",
                     "Too many incorrect codes. Enter your email and password again.");
@@ -200,6 +210,7 @@ public class AuthController : ControllerBase
             // Save the attempt count; the original 5-minute expiry is kept.
             pending.Properties.Items[AttemptsItem] = attempts.ToString();
             await HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, pending.Principal!, pending.Properties);
+            await _audit.LogAsync("TwoFactorFailed", user.Id, "User", user.Id, $"Wrong code, attempt {attempts}");
             return Error(StatusCodes.Status400BadRequest, "Invalid code",
                 "That code is not valid. Check your authenticator app and try again.");
         }
@@ -207,6 +218,9 @@ public class AuthController : ControllerBase
         var rememberMe = pending.Properties.GetString(RememberMeItem) == "1";
         await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
         await SignInUserAsync(user, rememberMe);
+        var usedRecoveryCode = request.Code.Count(char.IsAsciiDigit) != 6 || request.Code.Any(char.IsAsciiLetter);
+        await _audit.LogAsync("LoginSucceeded", user.Id, "User", user.Id,
+            usedRecoveryCode ? "Password and recovery code" : "Password and authenticator code");
         return Ok(ToAuthUserVm(user));
     }
 
@@ -274,6 +288,7 @@ public class AuthController : ControllerBase
         if (!enabled.Succeeded) return IdentityError(enabled);
 
         var codes = await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
+        await _audit.LogAsync("TwoFactorEnabled", user.Id, "User", user.Id);
         return Ok(new RecoveryCodesVm { RecoveryCodes = codes?.ToList() ?? new List<string>() });
     }
 
@@ -295,6 +310,7 @@ public class AuthController : ControllerBase
         user.TwoFactorRecoveryCodes = null;
         var updated = await _userManager.UpdateAsync(user);
         if (!updated.Succeeded) return IdentityError(updated);
+        await _audit.LogAsync("TwoFactorDisabled", user.Id, "User", user.Id);
 
         return NoContent();
     }
@@ -317,6 +333,7 @@ public class AuthController : ControllerBase
         }
 
         var codes = await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
+        await _audit.LogAsync("RecoveryCodesRegenerated", user.Id, "User", user.Id);
         return Ok(new RecoveryCodesVm { RecoveryCodes = codes?.ToList() ?? new List<string>() });
     }
 
@@ -324,6 +341,7 @@ public class AuthController : ControllerBase
     [Authorize]
     public async Task<IActionResult> Logout()
     {
+        await _audit.LogAsync("Logout", CurrentUserId, "User", CurrentUserId);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         return NoContent();
     }

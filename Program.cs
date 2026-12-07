@@ -38,7 +38,8 @@ builder.Services.AddAntiforgery(options =>
 });
 
 // 2. Web API Controllers (No Razor Pages — pure JSON API)
-builder.Services.AddControllers().AddJsonOptions(options =>
+// AuditActionFilter writes every successful [AuditAction] endpoint call to the AuditLogs table
+builder.Services.AddControllers(options => options.Filters.Add<AuditActionFilter>()).AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -134,6 +135,8 @@ builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 builder.Services.AddScoped<IAdminTechnicianService, AdminTechnicianService>();
 builder.Services.AddScoped<IAdminRepairService, AdminRepairService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddScoped<IAccountCreationService, AccountCreationService>();
 builder.Services.AddScoped<ITechnicianApplicationService, TechnicianApplicationService>();
@@ -166,6 +169,15 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+}
+else if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+}
+
+// Creates the administrator from SeedAdmin settings, if they are set, in any environment except tests.
+if (!app.Environment.IsEnvironment("Testing"))
+{
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
     try
@@ -179,10 +191,6 @@ if (app.Environment.IsDevelopment())
     {
         app.Logger.LogError(exception, "Initial data could not be loaded. Check the database configuration and migrations.");
     }
-}
-else if (!app.Environment.IsEnvironment("Testing"))
-{
-    app.UseHsts();
 }
 
 app.UseHttpsRedirection();
