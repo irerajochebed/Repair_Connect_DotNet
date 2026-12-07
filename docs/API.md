@@ -41,7 +41,13 @@ API errors return JSON. Unauthenticated admin API requests return 401; authentic
 | Method | Endpoint | Access |
 | --- | --- | --- |
 | GET | `/api/auth/csrf` | Anonymous or signed-in |
-| POST | `/api/auth/login` | Anonymous; JSON email, password, rememberMe |
+| POST | `/api/auth/login` | Anonymous; JSON email, password, rememberMe. Returns the user, or `{ requiresTwoFactor: true, email }` when 2FA is on |
+| POST | `/api/auth/login/2fa` | Anonymous after a correct password; JSON code (6-digit authenticator code or recovery code). Expires after 5 minutes or 5 wrong codes |
+| GET | `/api/auth/2fa` | Signed-in; returns `enabled` and `recoveryCodesLeft` |
+| POST | `/api/auth/2fa/setup` | Signed-in; returns `sharedKey` and `authenticatorUri` for the QR code |
+| POST | `/api/auth/2fa/enable` | Signed-in; JSON code. Turns 2FA on and returns 10 recovery codes |
+| POST | `/api/auth/2fa/disable` | Signed-in; JSON password. Turns 2FA off |
+| POST | `/api/auth/2fa/recovery-codes` | Signed-in; JSON password. Replaces all recovery codes |
 | POST | `/api/auth/register` | Anonymous; creates and signs in a Client account |
 | POST | `/api/auth/logout` | Signed-in |
 | GET | `/api/auth/me` | Signed-in |
