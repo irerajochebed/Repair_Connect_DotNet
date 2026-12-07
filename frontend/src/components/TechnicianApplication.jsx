@@ -302,7 +302,7 @@ export default function TechnicianApplication() {
                 className="form-control"
                 required
                 maxLength={100}
-                placeholder="e.g. Plumbing"
+                placeholder="plumbing"
                 value={specialization}
                 onChange={(e) => setSpecialization(e.target.value)}
               />
