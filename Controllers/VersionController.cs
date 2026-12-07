@@ -12,7 +12,7 @@ public sealed class VersionController(IConfiguration configuration) : ApiControl
     [HttpGet]
     public IActionResult Get() => Ok(new
     {
-        // Render sets RENDER_GIT_COMMIT on every deploy; App:Commit covers other hosts.
-        commit = configuration["RENDER_GIT_COMMIT"] ?? configuration["App:Commit"] ?? "unknown"
+        // Set App:Commit (env var App__Commit) to the deployed commit hash.
+        commit = configuration["App:Commit"] ?? "unknown"
     });
 }

@@ -1,0 +1,45 @@
+# Server stack for RepairConnect. Lives in /var/deployments/repairconnect on the server.
+# The GitHub Actions deploy job pulls new images, runs the migrator, then restarts "repairconnect".
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: repairconnect-sql
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD}
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    volumes:
+      - ${DATA_ROOT}/mssql:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      retries: 12
+      start_period: 30s
+
+  repairconnect:
+    image: ghcr.io/irerajochebed/repair_connect_dotnet:${TAG:-latest}
+    container_name: repairconnect
+    restart: unless-stopped
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Security__HttpsOnlyCookies: "false" # served over plain HTTP on IP:port
+      Swagger__Enabled: "true"            # http://SERVER_IP:8080/swagger
+      ConnectionStrings__DefaultConnection: Server=sqlserver,1433;Database=RepairConnect;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True
+    ports:
+      - "8080:8080" # the site: http://SERVER_IP:8080
+    volumes:
+      - ${DATA_ROOT}/app-data:/app/App_Data                       # documents, photos, repair images
+      - ${DATA_ROOT}/keys:/home/app/.aspnet/DataProtection-Keys   # keeps users signed in across deploys
+
+  repairconnect-migrator:
+    image: ghcr.io/irerajochebed/repair_connect_dotnet-migrator:${TAG:-latest}
+    profiles: [migrate]
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__DefaultConnection: Server=sqlserver,1433;Database=RepairConnect;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True
