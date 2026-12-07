@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RepairConnect.Models;
 using RepairConnect.Models.Enums;
 using RepairConnect.Models.ViewModels;
@@ -64,6 +65,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [EnableRateLimiting(AuthRateLimit.PolicyName)]
     [AllowAnonymous]
     [ProducesResponseType(typeof(AuthUserVm), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -112,6 +114,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(AuthRateLimit.PolicyName)]
     [AllowAnonymous]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
@@ -173,6 +176,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login/2fa")]
+    [EnableRateLimiting(AuthRateLimit.PolicyName)]
     [AllowAnonymous]
     public async Task<IActionResult> LoginTwoFactor([FromBody] TwoFactorLoginRequest request)
     {

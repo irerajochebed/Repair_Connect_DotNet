@@ -25,6 +25,8 @@
     <Content Remove="frontend\**" />
     <EmbeddedResource Remove="frontend\**" />
     <None Remove="frontend\**" />
+    <Content Remove="docs\**;loadtests\**" />
+    <None Remove="docs\**;loadtests\**" />
   </ItemGroup>
 
 </Project>

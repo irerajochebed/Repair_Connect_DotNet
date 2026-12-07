@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RepairConnect.Data;
+using RepairConnect.Models;
 using RepairConnect.Models.Enums;
 using RepairConnect.Models.ViewModels;
 using RepairConnect.Services;
@@ -11,7 +12,8 @@ namespace RepairConnect.Controllers;
 [Route("api/technicians")]
 public sealed class TechniciansController(
     RepairConnectDbContext db,
-    ITechnicianPhotoStorage photoStorage) : ApiControllerBase
+    ITechnicianPhotoStorage photoStorage,
+    IConfiguration configuration) : ApiControllerBase
 {
     [HttpGet("available")]
     [AllowAnonymous]
@@ -21,35 +23,24 @@ public sealed class TechniciansController(
         [FromQuery] TimeOnly? time = null,
         CancellationToken ct = default)
     {
-        var currentUserId = CurrentUserId;
         var requestedCatIds = categoryIds?.Distinct().ToHashSet() ?? [];
 
-        var query = db.TechnicianProfiles
-            .AsNoTracking()
-            .Include(tp => tp.User)
-            .Include(tp => tp.Categories).ThenInclude(tc => tc.Category)
-            .Include(tp => tp.Bookings).ThenInclude(b => b.RepairRequest)
-            .Include(tp => tp.Bookings).ThenInclude(b => b.Review)
-            .Where(tp => tp.Status == VerificationStatus.Approved && tp.User.Status == UserStatus.Active);
-
-        if (currentUserId > 0)
-        {
-            query = query.Where(tp => tp.UserId != currentUserId);
-        }
-
-        var profiles = await query.ToListAsync(ct);
+        // Performance: the original version loaded every booking (with its request and review) of every
+        // approved technician, in one big joined query, then filtered in memory. The optimized version
+        // (default) filters categories in SQL, loads only open bookings and gets ratings with one GROUP BY.
+        // "Performance:OptimizedTechnicianQuery" = false switches back to the original version so the
+        // load test can measure both under the same conditions (see docs/PERFORMANCE.md).
+        var useOptimizedQuery = configuration.GetValue("Performance:OptimizedTechnicianQuery", true);
+        var candidates = useOptimizedQuery
+            ? await LoadCandidatesOptimizedAsync(requestedCatIds, ct)
+            : await LoadCandidatesOriginalAsync(requestedCatIds, ct);
 
         var targetDate = date?.ToDateTime(TimeOnly.MinValue).Date;
 
-        var results = profiles
-            .Where(tp =>
+        var results = candidates
+            .Select(candidate =>
             {
-                if (requestedCatIds.Count == 0) return true;
-                var approvedIds = tp.Categories.Where(c => c.ReviewStatus == null).Select(c => c.CategoryId).ToHashSet();
-                return requestedCatIds.Any(id => approvedIds.Contains(id));
-            })
-            .Select(tp =>
-            {
+                var tp = candidate.Profile;
                 var approvedCats = tp.Categories
                     .Where(c => c.ReviewStatus == null)
                     .OrderBy(c => c.Category.Name)
@@ -58,8 +49,8 @@ public sealed class TechniciansController(
                 var approvedCatIds = approvedCats.Select(c => c.CategoryId).ToHashSet();
                 var matchingIds = requestedCatIds.Where(id => approvedCatIds.Contains(id)).ToList();
 
-                var isCurrentlyWorking = tp.Bookings.Any(b => b.Status == BookingStatus.InProgress);
-                var activeOrPending = tp.Bookings
+                var isCurrentlyWorking = candidate.Bookings.Any(b => b.Status == BookingStatus.InProgress);
+                var activeOrPending = candidate.Bookings
                     .Where(b => b.Status is BookingStatus.Pending or BookingStatus.Accepted or BookingStatus.InProgress)
                     .ToList();
 
@@ -119,8 +110,6 @@ public sealed class TechniciansController(
                     availabilityNote = "Available";
                 }
 
-                var reviews = tp.Bookings.Where(b => b.Review != null).Select(b => b.Review!.Rating).ToList();
-
                 return new TechnicianOptionVm
                 {
                     UserId = tp.UserId,
@@ -135,8 +124,10 @@ public sealed class TechniciansController(
                     AvailabilityStatus = isCurrentlyWorking ? AvailabilityStatus.Busy : tp.AvailabilityStatus,
                     IsAvailableForSlot = isAvailable,
                     AvailabilityNote = availabilityNote,
-                    AverageRating = reviews.Count > 0 ? Math.Round(reviews.Average(), 1) : null,
-                    ReviewCount = reviews.Count
+                    AverageRating = candidate.ReviewCount > 0
+                        ? Math.Round((double)candidate.RatingSum / candidate.ReviewCount, 1)
+                        : null,
+                    ReviewCount = candidate.ReviewCount
                 };
             })
             .OrderByDescending(t => t.IsAvailableForSlot)
@@ -146,6 +137,88 @@ public sealed class TechniciansController(
             .ToList();
 
         return Ok(results);
+    }
+
+    // One technician plus the data needed to work out availability and rating.
+    private sealed record TechnicianCandidate(
+        TechnicianProfile Profile, IReadOnlyList<Booking> Bookings, int ReviewCount, int RatingSum);
+
+    private IQueryable<TechnicianProfile> VisibleTechnicians()
+    {
+        var currentUserId = CurrentUserId;
+        var query = db.TechnicianProfiles
+            .AsNoTracking()
+            .Where(tp => tp.Status == VerificationStatus.Approved && tp.User.Status == UserStatus.Active);
+        if (currentUserId > 0)
+        {
+            query = query.Where(tp => tp.UserId != currentUserId);
+        }
+        // A fixed order makes results repeatable when technicians tie in the final sort.
+        return query.OrderBy(tp => tp.UserId);
+    }
+
+    // BEFORE (baseline): every booking of every technician, joined with requests and reviews.
+    private async Task<List<TechnicianCandidate>> LoadCandidatesOriginalAsync(HashSet<int> requestedCatIds, CancellationToken ct)
+    {
+        var profiles = await VisibleTechnicians()
+            .Include(tp => tp.User)
+            .Include(tp => tp.Categories).ThenInclude(tc => tc.Category)
+            .Include(tp => tp.Bookings).ThenInclude(b => b.RepairRequest)
+            .Include(tp => tp.Bookings).ThenInclude(b => b.Review)
+            .ToListAsync(ct);
+
+        return profiles
+            .Where(tp =>
+            {
+                if (requestedCatIds.Count == 0) return true;
+                var approvedIds = tp.Categories.Where(c => c.ReviewStatus == null).Select(c => c.CategoryId).ToHashSet();
+                return requestedCatIds.Any(id => approvedIds.Contains(id));
+            })
+            .Select(tp =>
+            {
+                var ratings = tp.Bookings.Where(b => b.Review != null).Select(b => b.Review!.Rating).ToList();
+                return new TechnicianCandidate(tp, tp.Bookings.ToList(), ratings.Count, ratings.Sum());
+            })
+            .ToList();
+    }
+
+    // AFTER (optimized): category filter runs in SQL, only open bookings are loaded,
+    // separate small queries instead of one joined result, and ratings are counted by the database.
+    private async Task<List<TechnicianCandidate>> LoadCandidatesOptimizedAsync(HashSet<int> requestedCatIds, CancellationToken ct)
+    {
+        var query = VisibleTechnicians();
+        if (requestedCatIds.Count > 0)
+        {
+            var requested = requestedCatIds.ToArray();
+            query = query.Where(tp => tp.Categories.Any(c => c.ReviewStatus == null && requested.Contains(c.CategoryId)));
+        }
+
+        var profiles = await query
+            .Include(tp => tp.User)
+            .Include(tp => tp.Categories).ThenInclude(tc => tc.Category)
+            .Include(tp => tp.Bookings.Where(b =>
+                    b.Status == BookingStatus.Pending ||
+                    b.Status == BookingStatus.Accepted ||
+                    b.Status == BookingStatus.InProgress))
+                .ThenInclude(b => b.RepairRequest)
+            .AsSplitQuery()
+            .ToListAsync(ct);
+
+        var technicianIds = profiles.Select(tp => tp.UserId).ToList();
+        var ratings = await db.Reviews
+            .AsNoTracking()
+            .Where(r => technicianIds.Contains(r.Booking.TechnicianUserId))
+            .GroupBy(r => r.Booking.TechnicianUserId)
+            .Select(g => new { TechnicianUserId = g.Key, Count = g.Count(), Sum = g.Sum(r => r.Rating) })
+            .ToDictionaryAsync(x => x.TechnicianUserId, ct);
+
+        return profiles
+            .Select(tp =>
+            {
+                ratings.TryGetValue(tp.UserId, out var rating);
+                return new TechnicianCandidate(tp, tp.Bookings.ToList(), rating?.Count ?? 0, rating?.Sum ?? 0);
+            })
+            .ToList();
     }
 
     [HttpGet("{userId:int}/photo")]

@@ -25,18 +25,32 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
 
     public string DocumentsRoot => _documentsRoot;
 
-    public ApiTestFactory() => _connection.Open();
+    // Extra configuration for one test class (for example a low sign-in rate limit).
+    private readonly IReadOnlyDictionary<string, string?> _extraSettings;
+
+    public ApiTestFactory() : this(new Dictionary<string, string?>()) { }
+
+    public ApiTestFactory(IReadOnlyDictionary<string, string?> extraSettings)
+    {
+        _extraSettings = extraSettings;
+        _connection.Open();
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-            new Dictionary<string, string?>
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["TechnicianDocuments:StoragePath"] = _documentsRoot,
                 ["TechnicianPhotos:StoragePath"] = _photosRoot,
-                ["RepairImages:StoragePath"] = _repairImagesRoot
-            }));
+                ["RepairImages:StoragePath"] = _repairImagesRoot,
+                // Tests sign in many times from the same test client, so the normal limit would get in the way.
+                ["RateLimiting:AuthPermitLimit"] = "10000"
+            });
+            configuration.AddInMemoryCollection(_extraSettings);
+        });
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<RepairConnectDbContext>();

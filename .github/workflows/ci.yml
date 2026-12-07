@@ -1,0 +1,62 @@
+name: CI - build and test
+
+# Runs on every push to any branch and on every pull request, so each change is
+# built and tested before it is merged and deployed (deploy.yml handles deployment).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore RepairConnect.Tests/RepairConnect.Tests.csproj
+
+      - name: Build
+        run: dotnet build RepairConnect.Tests/RepairConnect.Tests.csproj --configuration Release --no-restore
+
+      - name: Run automated tests
+        run: >
+          dotnet test RepairConnect.Tests/RepairConnect.Tests.csproj
+          --configuration Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults
+
+  frontend:
+    name: Frontend lint and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - name: Build (prints bundle sizes)
+        run: npm run build

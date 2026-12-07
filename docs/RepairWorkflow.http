@@ -1,0 +1,92 @@
+# Main workflow example requests (Visual Studio: open this file and click "Send Request").
+# Run the API first (http profile). Swagger/OpenAPI: http://localhost:5202/swagger
+# and the raw OpenAPI description: http://localhost:5202/swagger/v1/swagger.json
+#
+# Demo accounts exist only when demo data is enabled (docs/PERFORMANCE.md, step 1).
+# Their password is the DemoData:Password you set in User Secrets - it is never stored in Git.
+# Unsafe requests need the CSRF token: call "csrf" first and copy requestToken into @csrf.
+
+@baseUrl = http://localhost:5202
+@password = <your DemoData:Password>
+@csrf = <requestToken from the csrf response>
+
+### 1. Public: list service categories (no sign-in)
+GET {{baseUrl}}/api/categories
+
+### 2. Public: technicians for a category and slot (the endpoint measured in the load test)
+GET {{baseUrl}}/api/technicians/available?categoryIds=1&date=2026-12-15&time=10:00
+
+### 3. Get a CSRF token (sets the CSRF cookie)
+GET {{baseUrl}}/api/auth/csrf
+
+### 4. Sign in as a demo client
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "email": "client1@demo.repairconnect.test", "password": "{{password}}" }
+
+### 5. Client posts a repair request and chooses a technician (use a userId from request 2)
+POST {{baseUrl}}/api/repair-requests
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "categoryId": 1,
+  "title": "Fix kitchen breaker",
+  "description": "Breaker trips when the kettle is on.",
+  "serviceLocation": "Kigali, Gasabo",
+  "urgency": "High",
+  "preferredDate": "2026-12-15",
+  "preferredTime": "14:00",
+  "selectedTechnicianUserId": 52
+}
+
+### 6. Client sees own requests
+GET {{baseUrl}}/api/repair-requests/mine
+
+### 7. Error example: a past date is rejected with a controlled 400 message
+POST {{baseUrl}}/api/repair-requests
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "categoryId": 1, "title": "Old date", "description": "Should fail", "serviceLocation": "Kigali", "preferredDate": "2020-01-01" }
+
+### 8. Access control example: a client calling an admin endpoint gets 403
+GET {{baseUrl}}/api/admin/dashboard
+
+### 9. Sign out (then sign in as the chosen technician in a new session)
+POST {{baseUrl}}/api/auth/logout
+X-CSRF-TOKEN: {{csrf}}
+
+### 10. Technician: see the job board, then accept, start and complete request {id}
+GET {{baseUrl}}/api/repair-requests/board
+
+###
+POST {{baseUrl}}/api/repair-requests/1/accept
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{}
+
+###
+POST {{baseUrl}}/api/repair-requests/1/start
+X-CSRF-TOKEN: {{csrf}}
+
+###
+POST {{baseUrl}}/api/repair-requests/1/complete
+X-CSRF-TOKEN: {{csrf}}
+
+### 11. Client (signed in again): review the completed job (rating 1-5, once, owner only)
+POST {{baseUrl}}/api/repair-requests/1/review
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "rating": 5, "comment": "Fast and professional." }
+
+### 12. Abuse protection: send this 11 times within a minute - the 11th returns 429 Too Many Requests
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "email": "client1@demo.repairconnect.test", "password": "wrong-password" }

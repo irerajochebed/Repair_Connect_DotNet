@@ -1,0 +1,3 @@
+dist/index.html                   0.69 kB │ gzip:   0.40 kB
+dist/assets/index-DX9hYBaS.css  282.50 kB │ gzip:  40.86 kB
+dist/assets/index-D-qGOPE2.js   381.02 kB │ gzip: 112.27 kB

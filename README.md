@@ -199,6 +199,14 @@ dotnet test RepairConnect.Tests/RepairConnect.Tests.csproj
 
 The tests start the API in memory with a SQLite database, so they do not need SQL Server.
 
+[The CI workflow](.github/workflows/ci.yml) runs the same tests, the frontend lint and the frontend build on every push and pull request.
+
+## Sample data, load test and example requests
+
+- **Synthetic demo data (optional):** set `DemoData:Enabled` = `true` and `DemoData:Password` in User Secrets, then start the backend in Development. It creates 200 technicians, 50 clients and 4,000 reviewed jobs, all with `@demo.repairconnect.test` addresses. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- **Load test:** `.\loadtests\run-before-after.ps1` (needs [k6](https://k6.io)). Results go to `docs/performance/results/`.
+- **Example requests for the main workflow:** [docs/RepairWorkflow.http](docs/RepairWorkflow.http). The OpenAPI description is at `/swagger/v1/swagger.json` (Development).
+
 ## Database
 
 | Table | Purpose |
@@ -263,3 +271,6 @@ The workflow needs the `DEPLOY_HOST`, `DEPLOY_USER`, and `DEPLOY_SSH_KEY` secret
 
 - [docs/API.md](docs/API.md): API endpoints, authentication rules, and administrator setup
 - [docs/FRONTEND.md](docs/FRONTEND.md): screens and routes
+- [docs/SECURITY.md](docs/SECURITY.md): risks, controls and how to verify each one
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): workload, bottleneck, optimisation and before/after results
+- [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md): who did what (commits, pull requests, tests, docs)

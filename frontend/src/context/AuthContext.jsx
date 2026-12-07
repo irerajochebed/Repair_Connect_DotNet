@@ -63,8 +63,19 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    await api.post('/api/auth/logout');
-    setUser(null);
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      // Security: forget everything this browser tab kept for the signed-in user (for example an
+      // unfinished repair-request draft), even if the network call failed, so the next person
+      // using the same browser cannot see it.
+      try {
+        sessionStorage.clear();
+      } catch {
+        // Storage can be blocked by browser settings; nothing to clear then.
+      }
+      setUser(null);
+    }
   };
 
   return (
