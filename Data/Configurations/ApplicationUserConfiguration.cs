@@ -53,13 +53,21 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
         builder.Property(u => u.CreatedAt)
             .HasDefaultValueSql("SYSUTCDATETIME()");
 
+        builder.Property(u => u.TwoFactorEnabled)
+            .HasDefaultValue(false);
+
+        builder.Property(u => u.AuthenticatorKey)
+            .HasMaxLength(64);
+
+        builder.Property(u => u.TwoFactorRecoveryCodes)
+            .HasMaxLength(1000);
+
         // Ignore unused IdentityUser properties so Users table strictly matches schema
         builder.Ignore(u => u.UserName);
         builder.Ignore(u => u.NormalizedUserName);
         builder.Ignore(u => u.NormalizedEmail);
         builder.Ignore(u => u.EmailConfirmed);
         builder.Ignore(u => u.PhoneNumberConfirmed);
-        builder.Ignore(u => u.TwoFactorEnabled);
         builder.Ignore(u => u.LockoutEnd);
         builder.Ignore(u => u.LockoutEnabled);
         builder.Ignore(u => u.AccessFailedCount);

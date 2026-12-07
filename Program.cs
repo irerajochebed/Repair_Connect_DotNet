@@ -38,7 +38,8 @@ builder.Services.AddAntiforgery(options =>
 });
 
 // 2. Web API Controllers (No Razor Pages — pure JSON API)
-builder.Services.AddControllers().AddJsonOptions(options =>
+// AuditActionFilter writes every successful [AuditAction] endpoint call to the AuditLogs table
+builder.Services.AddControllers(options => options.Filters.Add<AuditActionFilter>()).AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -56,6 +57,8 @@ builder.Services.AddDbContext<RepairConnectDbContext>(options =>
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
 {
     options.User.RequireUniqueEmail = true;
+    // The email is the user name; registration already validates its format.
+    options.User.AllowedUserNameCharacters = string.Empty;
     options.Password.RequireDigit = false;
     options.Password.RequiredLength = 6;
     options.Password.RequireNonAlphanumeric = false;
@@ -104,6 +107,19 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
                 await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
             }
         };
+    })
+    // Short-lived cookie that remembers who passed the password step while they enter their 2FA code
+    .AddCookie(IdentityConstants.TwoFactorUserIdScheme, options =>
+    {
+        options.Cookie.Name = "RepairConnect.2FA";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsProduction()
+            ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(5);
+        options.SlidingExpiration = false;
+        options.Events.OnRedirectToLogin = context => ApiJsonError(context, 401, "Authentication required.");
+        options.Events.OnRedirectToAccessDenied = context => ApiJsonError(context, 403, "Access denied.");
     });
 
 // 5. Role-based Authorization Policies
@@ -119,6 +135,8 @@ builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 builder.Services.AddScoped<IAdminTechnicianService, AdminTechnicianService>();
 builder.Services.AddScoped<IAdminRepairService, AdminRepairService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IUserAdminService, UserAdminService>();
 builder.Services.AddScoped<IAccountCreationService, AccountCreationService>();
 builder.Services.AddScoped<ITechnicianApplicationService, TechnicianApplicationService>();
@@ -151,6 +169,15 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+}
+else if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+}
+
+// Creates the administrator from SeedAdmin settings, if they are set, in any environment except tests.
+if (!app.Environment.IsEnvironment("Testing"))
+{
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<RepairConnectDbContext>();
     try
@@ -164,10 +191,6 @@ if (app.Environment.IsDevelopment())
     {
         app.Logger.LogError(exception, "Initial data could not be loaded. Check the database configuration and migrations.");
     }
-}
-else if (!app.Environment.IsEnvironment("Testing"))
-{
-    app.UseHsts();
 }
 
 app.UseHttpsRedirection();

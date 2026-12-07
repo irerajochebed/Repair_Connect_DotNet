@@ -232,6 +232,7 @@ public sealed class RepairRequestsController(
     }
 
     [HttpPost]
+    [AuditAction("RepairRequestCreated", "RepairRequest")]
     [Authorize(Policy = "ClientOnly")]
     [RequestSizeLimit(7 * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 6 * 1024 * 1024)]
@@ -473,6 +474,7 @@ public sealed class RepairRequestsController(
     public sealed record AcceptInput(DateOnly? ScheduledDate = null, TimeOnly? ScheduledTime = null, [StringLength(1000)] string? Note = null);
 
     [HttpPost("{id:int}/accept")]
+    [AuditAction("BookingAccepted", "RepairRequest")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> ConfirmInvitation(int id, AcceptInput input, CancellationToken ct)
     {
@@ -507,6 +509,7 @@ public sealed class RepairRequestsController(
             c.Technician.Status == VerificationStatus.Approved && c.Technician.User.Status == UserStatus.Active);
 
     [HttpPost("{id:int}/applications")]
+    [AuditAction("RepairApplicationSubmitted", "RepairRequest")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> Apply(int id, ApplyInput input, CancellationToken ct)
     {
@@ -546,6 +549,7 @@ public sealed class RepairRequestsController(
     }
 
     [HttpPost("{id:int}/applications/{technicianId:int}/select")]
+    [AuditAction("TechnicianSelected", "RepairRequest")]
     [Authorize(Policy = "ClientOnly")]
     public async Task<IActionResult> SelectTechnician(int id, int technicianId, CancellationToken ct)
     {
@@ -594,6 +598,7 @@ public sealed class RepairRequestsController(
     public sealed record DeclineInput([StringLength(1000)] string? Note = null);
 
     [HttpPost("{id:int}/decline")]
+    [AuditAction("BookingDeclined", "RepairRequest")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> Decline(int id, DeclineInput input, CancellationToken ct)
     {
@@ -675,6 +680,7 @@ public sealed class RepairRequestsController(
     }
 
     [HttpPost("{id:int}/start")]
+    [AuditAction("JobStarted", "RepairRequest")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> Start(int id, CancellationToken ct)
     {
@@ -708,6 +714,7 @@ public sealed class RepairRequestsController(
     }
 
     [HttpPost("{id:int}/complete")]
+    [AuditAction("JobCompleted", "RepairRequest")]
     [Authorize(Policy = "TechnicianOnly")]
     public async Task<IActionResult> Complete(int id, CancellationToken ct)
     {
@@ -747,6 +754,7 @@ public sealed class RepairRequestsController(
     public sealed record ReviewInput([Range(1, 5)] int Rating, [StringLength(2000)] string? Comment = null);
 
     [HttpPost("{id:int}/review")]
+    [AuditAction("ReviewSubmitted", "RepairRequest")]
     [Authorize(Policy = "ClientOnly")]
     public async Task<IActionResult> SubmitReview(int id, [FromBody] ReviewInput input, CancellationToken ct)
     {

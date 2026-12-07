@@ -59,10 +59,12 @@ public class AdminController(
     public sealed record CategoryDecision(int[] CategoryIds, bool Approve, string? Reason);
 
     [HttpPut("technicians/{userId:int}/category-review")]
+    [AuditAction("TechnicianCategoriesReviewed", "TechnicianProfile", "userId")]
     public async Task<IActionResult> ReviewCategories(int userId, CategoryDecision decision, CancellationToken ct) =>
         ToActionResult(await technicians.ReviewCategoriesAsync(userId, decision.CategoryIds, decision.Approve, decision.Reason, ct));
 
     [HttpPut("technicians/{userId:int}/approve")]
+    [AuditAction("TechnicianApproved", "TechnicianProfile", "userId")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -73,6 +75,7 @@ public class AdminController(
     }
 
     [HttpPut("technicians/{userId:int}/reject")]
+    [AuditAction("TechnicianRejected", "TechnicianProfile", "userId")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -113,6 +116,7 @@ public class AdminController(
     }
 
     [HttpPut("users/{id:int}/status")]
+    [AuditAction("UserStatusChanged", "User")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -126,6 +130,7 @@ public class AdminController(
     }
 
     [HttpPost("users")]
+    [AuditAction("UserCreated", "User")]
     [ProducesResponseType(typeof(UserRowVm), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -143,6 +148,7 @@ public class AdminController(
     }
 
     [HttpDelete("users/{id:int}")]
+    [AuditAction("UserDeactivated", "User")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

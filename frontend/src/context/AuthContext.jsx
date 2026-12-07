@@ -42,8 +42,16 @@ export function AuthProvider({ children }) {
     refreshUser();
   }, [refreshUser]);
 
+  // Returns the signed-in user, or { requiresTwoFactor: true, email } when a 2FA code is still needed.
   const login = async (credentials) => {
-    const loggedInUser = await api.post('/api/auth/login', credentials);
+    const result = await api.post('/api/auth/login', credentials);
+    if (result?.requiresTwoFactor) return result;
+    setUser(result);
+    return result;
+  };
+
+  const verifyTwoFactor = async (code) => {
+    const loggedInUser = await api.post('/api/auth/login/2fa', { code });
     setUser(loggedInUser);
     return loggedInUser;
   };
@@ -66,6 +74,7 @@ export function AuthProvider({ children }) {
         loading,
         refreshUser,
         login,
+        verifyTwoFactor,
         register,
         logout,
         toastMessage,

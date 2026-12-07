@@ -3,16 +3,24 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
 
-function formatDate(value) {
-  if (!value) return '';
-  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00' : value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+function parseDate(value, assumeUtc = true) {
+  if (!value) return null;
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00`);
+  if (assumeUtc && s.includes('T') && !/(Z|[+-]\d{2}:\d{2})$/i.test(s)) {
+    return new Date(`${s}Z`);
+  }
+  return new Date(s);
 }
 
-function formatDateTime(value) {
-  if (!value) return '';
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+function formatDate(value) {
+  const d = parseDate(value);
+  return !d || Number.isNaN(d.getTime()) ? String(value || '') : d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function formatDateTime(value, assumeUtc = true) {
+  const d = parseDate(value, assumeUtc);
+  return !d || Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function formatTimeOnly(value) {
@@ -153,7 +161,7 @@ function ClientRequestRow({ item, expanded, onToggle, busy, onSelect, onReview }
                 <h4>Your technician</h4>
                 {booking.technicianPhotoUrl && <img src={booking.technicianPhotoUrl} width="32" height="32" className="rounded-circle me-2" alt="" />}
                 <strong>{booking.technicianName}</strong>
-                {booking.scheduledDate && <p>Scheduled for {formatDateTime(booking.scheduledDate)}</p>}
+                {booking.scheduledDate && <p>Scheduled for {formatDateTime(booking.scheduledDate, false)}</p>}
                 {booking.responseNote && <p>{booking.responseNote}</p>}
                 {booking.status === 'Completed' && (booking.review ? (
                   <div className="mt-2">
@@ -435,7 +443,7 @@ export default function RepairWorkspace({
                   {job.categoryName} · {job.serviceLocation} · Client: {job.clientName}
                 </p>
                 <p>{job.description}</p>
-                {job.scheduledDate && <small>Scheduled for {formatDateTime(job.scheduledDate)}</small>}
+                {job.scheduledDate && <small>Scheduled for {formatDateTime(job.scheduledDate, false)}</small>}
                 {job.startedAt && <small>Started · {formatDateTime(job.startedAt)}</small>}
                 {job.completedAt && <small>Completed · {formatDateTime(job.completedAt)}</small>}
                 {job.review && <div><strong>Client feedback · {job.review.rating}/5</strong>{job.review.comment && <p>{job.review.comment}</p>}</div>}

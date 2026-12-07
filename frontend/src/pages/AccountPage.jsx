@@ -5,7 +5,7 @@ import Layout from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 
 export default function AccountPage() {
-  const { user, login, register } = useAuth();
+  const { user, login, verifyTwoFactor, register } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -21,6 +21,11 @@ export default function AccountPage() {
   const [showLoginPwd, setShowLoginPwd] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loginError, setLoginError] = useState('');
+
+  // Two-factor step (shown after a correct password when 2FA is on)
+  const [twoFactorEmail, setTwoFactorEmail] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
 
   // Sign up state
   const [displayName, setDisplayName] = useState('');
@@ -47,13 +52,46 @@ export default function AccountPage() {
     setLoginError('');
     setBusy(true);
     try {
-      await login({ email: loginEmail.trim(), password: loginPassword, rememberMe });
+      const result = await login({ email: loginEmail.trim(), password: loginPassword, rememberMe });
+      if (result?.requiresTwoFactor) {
+        setLoginPassword('');
+        setTwoFactorCode('');
+        setTwoFactorError('');
+        setTwoFactorEmail(result.email || loginEmail.trim());
+        return;
+      }
       navigate(destination, { replace: true });
     } catch (err) {
       setLoginError(err.message);
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleTwoFactor = async (e) => {
+    e.preventDefault();
+    setTwoFactorError('');
+    setBusy(true);
+    try {
+      await verifyTwoFactor(twoFactorCode.trim());
+      navigate(destination, { replace: true });
+    } catch (err) {
+      if (err.status === 401) {
+        // The 5-minute window ran out or there were too many wrong codes: start again.
+        setTwoFactorEmail('');
+        setLoginError(err.message);
+      } else {
+        setTwoFactorError(err.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backToSignIn = () => {
+    setTwoFactorEmail('');
+    setTwoFactorCode('');
+    setTwoFactorError('');
   };
 
   const handleRegister = async (e) => {
@@ -96,6 +134,43 @@ export default function AccountPage() {
           </div>
 
           <div className="col-lg-6">
+            {twoFactorEmail ? (
+            <div className="panel auth-card two-factor-card">
+              <button className="two-factor-back" type="button" onClick={backToSignIn}>
+                <span aria-hidden="true">←</span> Back to sign in
+              </button>
+              <div className="two-factor-heading">
+                <span className="two-factor-icon"><Icon name="shield" /></span>
+                <div>
+                  <h2>Two-factor authentication</h2>
+                  <p>
+                    Enter the 6-digit code from your authenticator app for <strong>{twoFactorEmail}</strong> (or a
+                    backup recovery code).
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handleTwoFactor}>
+                {twoFactorError && <div className="form-error mb-3" role="alert">{twoFactorError}</div>}
+                <label className="form-label" htmlFor="two-factor-code">Authenticator or recovery code</label>
+                <input
+                  className="form-control two-factor-input"
+                  id="two-factor-code"
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                  maxLength={32}
+                  placeholder="000000 or XXXXX-XXXXX"
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                />
+                <button className="btn btn-primary w-100 mt-3" type="submit" disabled={busy || !twoFactorCode.trim()}>
+                  {busy ? 'Verifying…' : 'Verify & sign in'}
+                </button>
+                <p className="form-footnote">The code changes every 30 seconds. Lost your phone? Use one of your recovery codes.</p>
+              </form>
+            </div>
+            ) : (
             <div className="panel auth-card">
               <div className="account-tabs" role="tablist" aria-label="Account access">
                 <button
@@ -281,6 +356,7 @@ export default function AccountPage() {
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       </section>

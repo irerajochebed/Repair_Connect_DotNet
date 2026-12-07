@@ -46,6 +46,7 @@ public sealed class AdminRepairsController(IAdminRepairService adminRepairs) : A
     }
 
     [HttpPost("{id:int}/assign")]
+    [AuditAction("RepairAssigned", "RepairRequest")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

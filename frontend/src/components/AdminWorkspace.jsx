@@ -7,16 +7,30 @@ import Dialog from './Dialog';
 
 const emptyUser = { displayName: '', phoneNumber: '', dateOfBirth: '', email: '', password: '' };
 
-function fmtDate(val) {
-  if (!val) return '—';
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+function parseDate(val, assumeUtc = true) {
+  if (!val) return null;
+  const s = String(val);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00`);
+  if (assumeUtc && s.includes('T') && !/(Z|[+-]\d{2}:\d{2})$/i.test(s)) {
+    return new Date(`${s}Z`);
+  }
+  return new Date(s);
 }
 
-function fmtDateTime(val) {
-  if (!val) return '';
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+function fmtDate(val) {
+  const d = parseDate(val);
+  return !d || Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function fmtDateTime(val, assumeUtc = true) {
+  const d = parseDate(val, assumeUtc);
+  return !d || Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+// "LoginFailed" -> "Login failed"
+function actionLabel(action) {
+  const words = String(action || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function StatusBadge({ value }) {
@@ -60,7 +74,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
   const [reviewError, setReviewError] = useState('');
 
   // Posted Repairs & Matching
-  const [repairsData, setRepairsData] = useState({ items: [], totalCount: 0, pageIndex: 1, totalPages: 1, hasPreviousPage: false, hasNextPage: false });
+  const [repairsData, setRepairsData] = useState(null);
   const [repairSearch, setRepairSearch] = useState('');
   const [repairStatus, setRepairStatus] = useState('');
   const [repairCategory, setRepairCategory] = useState('');
@@ -82,6 +96,14 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
   const [catError, setCatError] = useState('');
   const [deleteCat, setDeleteCat] = useState(null);
   const [deleteCatError, setDeleteCatError] = useState('');
+
+  // Activity log
+  const [logsData, setLogsData] = useState({ items: [], totalCount: 0, pageIndex: 1, totalPages: 1, hasPreviousPage: false, hasNextPage: false });
+  const [logSearch, setLogSearch] = useState('');
+  const [logAction, setLogAction] = useState('');
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsError, setLogsError] = useState('');
+  const [logActions, setLogActions] = useState([]);
 
   const [busy, setBusy] = useState(false);
   const yesterdayIso = new Date(Date.now() - 86400000).toISOString().split('T')[0];
@@ -125,16 +147,21 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
 
   const loadRepairs = useCallback(async (page = repairsPage) => {
     setRepairsError('');
+    setRepairsData(null);
+    setRepairsPage(page);
     const q = new URLSearchParams({ page, pageSize: 10 });
     if (repairSearch.trim()) q.set('search', repairSearch.trim());
     if (repairStatus) q.set('status', repairStatus);
     if (repairCategory) q.set('categoryId', repairCategory);
     try {
       const res = await api.get(`/api/admin/repairs?${q}`);
-      setRepairsData(res);
-      setRepairsPage(page);
+      setRepairsData({ ...res, filtered: Boolean(repairSearch.trim() || repairStatus || repairCategory) });
     } catch (err) {
-      setRepairsError(err.message);
+      let message = 'We couldn’t load the posted repairs. Please try again.';
+      if (err.status === 401) message = 'Your session has expired. Sign in again to view posted repairs.';
+      if (err.status === 403) message = 'You need an administrator account to view posted repairs.';
+      if (err instanceof TypeError) message = 'Unable to reach RepairConnect. Check your connection and try again.';
+      setRepairsError(message);
     }
   }, [repairsPage, repairSearch, repairStatus, repairCategory]);
 
@@ -152,6 +179,24 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
     }
   }, [catsPage, catSearch, catStatus]);
 
+  const loadLogs = useCallback(async (page = logsPage) => {
+    setLogsError('');
+    const q = new URLSearchParams({ page, pageSize: 20 });
+    if (logSearch.trim()) q.set('search', logSearch.trim());
+    if (logAction) q.set('action', logAction);
+    try {
+      const [res, actions] = await Promise.all([
+        api.get(`/api/admin/audit-logs?${q}`),
+        api.get('/api/admin/audit-logs/actions'),
+      ]);
+      setLogsData(res);
+      setLogActions(Array.isArray(actions) ? actions : []);
+      setLogsPage(page);
+    } catch (err) {
+      setLogsError(err.message);
+    }
+  }, [logsPage, logSearch, logAction]);
+
   useEffect(() => {
     loadMetrics();
     api.get('/api/categories').then((c) => setCategoryOptions(Array.isArray(c) ? c : [])).catch(() => {});
@@ -162,6 +207,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
     else if (activeTab === 'technicians') loadTechs(1);
     else if (activeTab === 'repairs') loadRepairs(1);
     else if (activeTab === 'categories') loadCategories(1);
+    else if (activeTab === 'activity') loadLogs(1);
     else loadMetrics();
   }, [activeTab]);
 
@@ -336,6 +382,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
           ['technicians', 'shield', 'Technician applications'],
           ['repairs', 'clock', 'Posted repairs'],
           ['categories', 'tool', 'Service categories'],
+          ['activity', 'file', 'Activity log'],
         ].map(([key, icon, label]) => (
           <button
             key={key}
@@ -588,47 +635,59 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
               </div>
               <button className="btn btn-outline-primary" type="submit">Search</button>
             </form>
-            {repairsError && <div className="admin-inline-error admin-list-error">{repairsError}</div>}
-            <div className="admin-table-scroll">
-              <table className="admin-table">
-                <thead><tr><th>Repair request</th><th>Client &amp; location</th><th>Suggested date &amp; time</th><th>Lifecycle stage</th><th /></tr></thead>
-                <tbody>
-                  {repairsData.items.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        <strong>{r.title}</strong>
-                        <span className="admin-secondary">{r.categoryName} · {r.urgency} urgency{r.hasImage ? ' · Photo attached' : ''}</span>
-                      </td>
-                      <td><strong>{r.clientName}</strong><span className="admin-secondary">{r.serviceLocation}</span></td>
-                      <td>
-                        {r.preferredDate ? fmtDate(r.preferredDate) : 'Flexible'}
-                        {r.preferredTime && <span className="admin-secondary">{String(r.preferredTime).slice(0, 5)}</span>}
-                      </td>
-                      <td>
-                        <StatusBadge value={r.status} />
-                        <span className="admin-secondary">
-                          {r.lifecycleStage}
-                          {r.assignedTechnicianName ? ` · ${r.assignedTechnicianName}` : ''}
-                          {r.reviewRating ? ` · ★ ${r.reviewRating}/5` : ''}
-                        </span>
-                      </td>
-                      <td>
-                        <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => openRepairModal(r.id)}>
-                          View repair
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="admin-pagination">
-              <span>{repairsData.totalCount} total</span>
-              <div>
-                <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasPreviousPage} onClick={() => loadRepairs(repairsPage - 1)}>Previous</button>
-                <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasNextPage} onClick={() => loadRepairs(repairsPage + 1)}>Next</button>
+            {repairsError ? (
+              <div className="admin-inline-error admin-list-error" role="alert">
+                <span>{repairsError}</span>
+                <button className="btn btn-outline-primary btn-sm" type="button" onClick={() => loadRepairs()}>Retry</button>
               </div>
-            </div>
+            ) : !repairsData ? (
+              <p className="admin-list-state" role="status">Loading posted repairs…</p>
+            ) : repairsData.totalCount === 0 ? (
+              <p className="admin-list-state" role="status">{repairsData.filtered ? 'No repairs match your filters.' : 'No repairs have been posted yet.'}</p>
+            ) : (
+              <>
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Repair request</th><th>Client &amp; location</th><th>Suggested date &amp; time</th><th>Lifecycle stage</th><th /></tr></thead>
+                    <tbody>
+                      {repairsData.items.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            <strong>{r.title}</strong>
+                            <span className="admin-secondary">{r.categoryName} · {r.urgency} urgency{r.hasImage ? ' · Photo attached' : ''}</span>
+                          </td>
+                          <td><strong>{r.clientName}</strong><span className="admin-secondary">{r.serviceLocation}</span></td>
+                          <td>
+                            {r.preferredDate ? fmtDate(r.preferredDate) : 'Flexible'}
+                            {r.preferredTime && <span className="admin-secondary">{String(r.preferredTime).slice(0, 5)}</span>}
+                          </td>
+                          <td>
+                            <StatusBadge value={r.status} />
+                            <span className="admin-secondary">
+                              {r.lifecycleStage}
+                              {r.assignedTechnicianName ? ` · ${r.assignedTechnicianName}` : ''}
+                              {r.reviewRating ? ` · ★ ${r.reviewRating}/5` : ''}
+                            </span>
+                          </td>
+                          <td>
+                            <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => openRepairModal(r.id)}>
+                              View repair
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="admin-pagination">
+                  <span>{repairsData.totalCount} total</span>
+                  <div>
+                    <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasPreviousPage} onClick={() => loadRepairs(repairsPage - 1)}>Previous</button>
+                    <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasNextPage} onClick={() => loadRepairs(repairsPage + 1)}>Next</button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -676,6 +735,59 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
               <div>
                 <button className="btn btn-quiet btn-sm" disabled={!catsData.hasPreviousPage} onClick={() => loadCategories(catsPage - 1)}>Previous</button>
                 <button className="btn btn-quiet btn-sm" disabled={!catsData.hasNextPage} onClick={() => loadCategories(catsPage + 1)}>Next</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'activity' && (
+          <div className="panel admin-panel">
+            <div className="admin-panel-heading">
+              <div>
+                <h2>Activity log</h2>
+                <p className="admin-secondary mb-0">Every sign-in, security change and important action, newest first.</p>
+              </div>
+            </div>
+            <form className="admin-filters admin-technician-filters" onSubmit={(e) => { e.preventDefault(); loadLogs(1); }}>
+              <div className="admin-search">
+                <label className="form-label" htmlFor="log-search">Search</label>
+                <input id="log-search" className="form-control" type="search" placeholder="User, email, details or IP" value={logSearch} onChange={(e) => setLogSearch(e.target.value)} />
+              </div>
+              <div>
+                <label className="form-label" htmlFor="log-action">Action</label>
+                <select id="log-action" className="form-select" value={logAction} onChange={(e) => setLogAction(e.target.value)}>
+                  <option value="">All actions</option>
+                  {logActions.map((a) => <option key={a} value={a}>{actionLabel(a)}</option>)}
+                </select>
+              </div>
+              <button className="btn btn-outline-primary" type="submit">Search</button>
+            </form>
+            {logsError && <div className="admin-inline-error admin-list-error">{logsError}</div>}
+            <div className="admin-table-scroll">
+              <table className="admin-table">
+                <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Record</th><th>Details</th><th>IP address</th></tr></thead>
+                <tbody>
+                  {logsData.items.length === 0 && (
+                    <tr><td colSpan={6} className="admin-secondary">No activity recorded yet.</td></tr>
+                  )}
+                  {logsData.items.map((l) => (
+                    <tr key={l.id}>
+                      <td className="text-nowrap">{fmtDateTime(l.createdAt)}</td>
+                      <td>{l.userName ? <><strong>{l.userName}</strong><span className="admin-secondary">{l.userEmail}</span></> : <span className="admin-secondary">Not signed in</span>}</td>
+                      <td><strong>{actionLabel(l.action)}</strong></td>
+                      <td>{l.entityType ? `${l.entityType}${l.entityId ? ` #${l.entityId}` : ''}` : '—'}</td>
+                      <td>{l.details || '—'}</td>
+                      <td className="text-nowrap">{l.ipAddress || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="admin-pagination">
+              <span>{logsData.totalCount} total</span>
+              <div>
+                <button className="btn btn-quiet btn-sm" disabled={!logsData.hasPreviousPage} onClick={() => loadLogs(logsPage - 1)}>Previous</button>
+                <button className="btn btn-quiet btn-sm" disabled={!logsData.hasNextPage} onClick={() => loadLogs(logsPage + 1)}>Next</button>
               </div>
             </div>
           </div>

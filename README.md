@@ -1,195 +1,265 @@
 # RepairConnect
 
-RepairConnect is a group project for connecting clients who need repair services with technicians who can help. A client submits a repair request, technicians apply, the client chooses one, and the selected technician completes the booking, and the client can track its progress.
+RepairConnect connects people who need something repaired with verified technicians who can fix it. A client posts a repair request, approved technicians apply, the client chooses one, and the job is tracked from booking to completion and review.
 
 ## Contents
 
-- [Project status](#project-status)
-- [Quick start](#quick-start)
-- [Rider, Visual Studio, and SSMS](#rider-visual-studio-and-ssms)
-- [Database design](#database-design)
-- [Team workflow](#team-workflow)
-- [Deploy to the shared test environment](#deploy-to-the-shared-test-environment)
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Getting started](#getting-started)
+- [After pulling changes](#after-pulling-changes)
+- [Two-factor authentication](#two-factor-authentication)
+- [Activity log](#activity-log)
+- [Running tests](#running-tests)
+- [Database](#database)
+- [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
+- [More documentation](#more-documentation)
 
-## Project status
+## Features
 
-| Area | Status |
+| Role | What they can do |
 | --- | --- |
-| Web app | ASP.NET Core Razor Pages targeting .NET 10, with a Bootstrap 5 frontend across four main pages: Home, Find Help, Account, My Workspace |
-| Database schema | Seven C# models, a SQL Server database context, and the `InitialCreate` migration |
-| User features | Client sign-up and sign-in/logout, same-account technician applications with private supporting documents, administrator review and enum role grants, user status management, and full service-category management. Clients can submit repair requests and track assigned jobs through completion. Approved technicians apply to matching requests. The client compares applicants and chooses who gets the booking. |
-| Stored procedures | Planned for backend operations if the team adopts the stored-procedure approach |
-| Deployment | This README describes the team workflow. The repository has no deployment pipeline yet. |
+| **Client** | Sign up and sign in, post repair requests with a photo, compare technician applicants, book one, follow the job, and leave a review |
+| **Technician** | Apply with a CV or certificates from the same account, browse the repair board, apply to requests, then start and complete booked jobs |
+| **Administrator** | Review technician applications, manage users and their status, manage service categories, view all repairs, assign technicians, and read the activity log |
+| **Everyone** | In-app notifications and optional two-factor authentication with Google Authenticator or any authenticator app |
 
-## Quick start
+## Tech stack
 
-### Connected frontend
+| Layer | Technology |
+| --- | --- |
+| Backend | C#, ASP.NET Core Web API on .NET 10 |
+| Authentication | ASP.NET Core Identity with secure cookie sessions, CSRF protection, and TOTP two-factor authentication |
+| Database | SQL Server with Entity Framework Core migrations |
+| Frontend | React 19, Vite, React Router, Bootstrap 5 |
+| API documentation | Swagger UI (Development only) |
+| Tests | xUnit integration tests running against in-memory SQLite |
+| Delivery | Docker images and GitHub Actions deployment |
 
-Complete the database setup below, then run `dotnet run --launch-profile http` and open [http://localhost:5202](http://localhost:5202). Account and admin screens use the real SQL Server APIs. The browser-only demo records and sample technician profiles have been removed.
+## Project structure
 
-See [the frontend guide](docs/FRONTEND.md) for screen routes and [the API guide](docs/API.md) for endpoints, initial administrator setup, and tests.
+| Path | Purpose |
+| --- | --- |
+| [Controllers/](Controllers/) | REST API endpoints under `/api/...` |
+| [Services/](Services/) | Business logic used by the controllers |
+| [Models/](Models/) | Database entities, enums, and request/response view models |
+| [Data/](Data/) | `DbContext`, table configurations, user store, startup seeding, and migrations |
+| [frontend/](frontend/) | React application: pages, components, API client, and styles |
+| [RepairConnect.Tests/](RepairConnect.Tests/) | Integration and service tests |
+| [Program.cs](Program.cs) | Application startup: database, Identity, cookies, security, and routing |
+| [Dockerfile](Dockerfile) · [.github/workflows/](.github/workflows/) | Container build and deployment pipeline |
 
-### 1. Install the prerequisites and open the project
+## Getting started
 
-- A [.NET SDK that supports .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0)
-- A running Microsoft SQL Server instance for your local development database
-- Rider and Visual Studio with .NET 10 support are both suitable. SSMS is optional for inspecting the database and running SQL scripts.
+### Prerequisites
 
-Pull the project from your team’s Git repository. Open [RepairConnect.slnx](RepairConnect.slnx) in your IDE, then open its **Terminal** and work from the folder containing [RepairConnect.csproj](RepairConnect.csproj). Run the commands below in PowerShell.
+| Tool | Notes |
+| --- | --- |
+| [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) | Check with `dotnet --list-sdks` |
+| [Node.js 22.12 or newer](https://nodejs.org/) | Includes `npm`. Check with `node --version` |
+| SQL Server | **Windows:** SQL Server LocalDB (installed with Visual Studio) or SQL Server Express. **macOS/Linux:** SQL Server in [Docker](https://www.docker.com/products/docker-desktop/) |
+| IDE | JetBrains Rider, Visual Studio, or VS Code |
+
+### 1. Clone and restore
 
 ```powershell
-dotnet --list-sdks
+git clone https://github.com/irerajochebed/Repair_Connect_DotNet.git
+cd Repair_Connect_DotNet
 dotnet restore
 dotnet tool restore
+cd frontend
+npm install
+cd ..
 ```
 
-`dotnet restore` downloads the project’s NuGet dependencies. `dotnet tool restore` installs the repository-pinned EF Core command-line tool from [the tool manifest](.config/dotnet-tools.json).
+`dotnet tool restore` installs the project's pinned `dotnet ef` tool. `npm install` downloads the frontend packages into `frontend/node_modules`.
 
-### 2. Configure your local database connection
+### 2. Configure the database connection
 
-Use the SQL Server name you successfully connect to in SSMS. This example uses the default instance on your PC and Windows Authentication.
+The app reads the `DefaultConnection` connection string.
+
+**Windows with LocalDB:** no setup needed. [appsettings.json](appsettings.json) already points to `(localdb)\MSSQLLocalDB` and the `RepairConnectDB` database.
+
+**Any other SQL Server:** override the connection string on your machine with User Secrets, which stay outside Git. Run this in the project root:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:RepairConnect" "Server=localhost;Database=RepairConnect;Integrated Security=True;TrustServerCertificate=True"
+# SQL Server Express on Windows
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost\SQLEXPRESS;Database=RepairConnect;Integrated Security=True;TrustServerCertificate=True"
 ```
 
-For a named instance, replace `Server=localhost` with your actual instance, for example `Server=localhost\SQLEXPRESS`. A teammate using SQL Server Express may have a different server name from yours. `TrustServerCertificate=True` in this example is for local development.
+**macOS/Linux with Docker:** start SQL Server once, choosing your own strong password:
 
-The application reads `ConnectionStrings:RepairConnect` in [Program.cs](Program.cs). User Secrets stores the value on your machine, outside the repository. Each teammate sets it once per machine and updates it when their SQL Server details change.
+```bash
+docker run -d --name sqlserver -p 1433:1433 \
+  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<your-strong-password>' \
+  mcr.microsoft.com/mssql/server:2022-latest
 
-### 3. Create or update the tables
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost,1433;Database=RepairConnect;User Id=sa;Password=<your-strong-password>;TrustServerCertificate=True"
+```
+
+After a restart, start the container again with `docker start sqlserver`.
+
+### 3. Create the first administrator
+
+In Development, the app creates one administrator at startup if these values are set. It never overwrites an existing account.
+
+```powershell
+dotnet user-secrets set "SeedAdmin:DisplayName" "Your name"
+dotnet user-secrets set "SeedAdmin:Email" "admin@example.com"
+dotnet user-secrets set "SeedAdmin:Password" "<choose-a-password>"
+```
+
+### 4. Create the database tables
 
 ```powershell
 dotnet ef database update -- --environment Development
 ```
 
-The arguments after `--` select the `Development` environment so the app loads the connection string from User Secrets. EF Core applies pending migrations to that database. On a fresh setup, it creates `RepairConnect` if your account has permission and then creates the seven application tables. If your account can update the schema but cannot create databases, ask a SQL Server administrator to create an empty `RepairConnect` database and grant the needed permissions.
+This creates the database if needed and applies every migration.
 
-Rider’s Database panel and SSMS are optional for this step. The command sends the SQL to SQL Server.
-
-### 4. Build, run, and verify
+### 5. Run the backend
 
 ```powershell
-dotnet build
 dotnet run --launch-profile http
 ```
 
-Open [http://localhost:5202](http://localhost:5202). If the port differs on your machine, use the URL printed by `dotnet run`. Stop the app with **Ctrl+C**.
+The API runs at `http://localhost:5202`. Swagger UI is at [http://localhost:5202/swagger](http://localhost:5202/swagger).
 
-To verify the schema, refresh your connection in Rider or SSMS. Expand **RepairConnect → Tables** and look for the seven tables below plus `__EFMigrationsHistory`, which records the migrations that have already run. The homepage loads service categories from SQL Server and shows an unavailable state if that connection fails; authentication and administration also require the database.
+### 6. Run the frontend
 
-## Rider, Visual Studio, and SSMS
-
-| Tool | How to use it |
-| --- | --- |
-| **JetBrains Rider** | Open the solution and run the Quick start commands in the Terminal. To inspect SQL Server, open **View → Tool Windows → Database**, add a **Microsoft SQL Server** data source, and test the connection. Use **Windows credentials** when your server account uses Windows Authentication. |
-| **Visual Studio** | Open the same solution and run the same commands in the Terminal. The commands in this README use the .NET CLI in PowerShell. |
-| **SQL Server Management Studio** | Connect to your SQL Server instance and use **Object Explorer → Databases → RepairConnect → Tables** to inspect the schema. Use **Refresh** after applying a migration. |
-
-The IDE’s data source lets you browse SQL Server. The app uses the connection string from step 2. Set up each connection with the server and database you intend to use.
-
-### Run the initial schema as SQL in SSMS
-
-Use this option if the team wants to review or run the schema as a SQL script. **One teammate** generates the file from the C# migration:
+In a second terminal:
 
 ```powershell
-dotnet tool restore
-dotnet ef migrations script 0 InitialCreate --idempotent --output InitialCreate.sql
+cd frontend
+npm run dev
 ```
 
-1. Share the generated `InitialCreate.sql` with your teammates.
-2. In SSMS, connect to the intended SQL Server and create an empty database named `RepairConnect` if it does not exist.
-3. Open `InitialCreate.sql`, select **RepairConnect** in the query window’s database dropdown, and click **Execute**.
-4. Refresh **Tables** and check the migration history. The generated script creates the schema inside the selected database.
+Open **[http://localhost:5173](http://localhost:5173)**. Vite forwards every `/api` request to the backend on port 5202, so sign-in cookies work without extra setup.
 
-A teammate who receives the SQL file can run it in SSMS without the EF command-line tool. They still configure the app’s connection string to run RepairConnect locally. Use the migration or its exported SQL for schema setup so the history table tracks what has been applied.
+## After pulling changes
 
-## Database design
+Teammates add packages and database migrations regularly. **After every `git pull`**, run:
 
-[Database design PDF](output/pdf/RepairConnect_Database_Tables.pdf) · [SQL Server mappings](Data/RepairConnectDbContext.cs) · [Initial migration](Data/Migrations/20261122000920_InitialCreate.cs)
+```powershell
+dotnet restore
+dotnet tool restore
+dotnet ef database update -- --environment Development
+cd frontend
+npm install
+cd ..
+```
 
-| Table | Purpose and key links |
+Then restart both the backend and the frontend.
+
+| Command | Why |
 | --- | --- |
-| `Users` | Identity-backed `ApplicationUser` accounts with a unique case-insensitive email and a role flags field |
-| `TechnicianProfiles` | Technician details and verification. `UserId` is both the primary key and a reference to `Users.Id`. The reviewer is an optional user reference. |
-| `TechnicianDocuments` | Uploaded CV or certificate references linked to a profile by `TechnicianId` |
-| `ServiceCategories` | Repair service categories, with unique names |
-| `TechnicianCategories` | Technician-to-category links, keyed by `TechnicianId` and `CategoryId` together |
-| `RepairRequests` | The client’s repair issue, linked by `ClientId` and `CategoryId` |
-| `Bookings` | Technician selections linked to a request by `RepairRequestId` and to a profile by `TechnicianId` |
+| `dotnet restore` | Installs new NuGet packages |
+| `dotnet tool restore` | Installs or updates the `dotnet ef` tool |
+| `dotnet ef database update` | Applies new database migrations to your local database |
+| `npm install` | Installs new frontend packages. Skipping it causes errors such as `Failed to resolve import "qrcode.react"` |
 
-One account can hold both the Client and Technician roles. Technicians’ IDs in the document, category, and booking tables reference `TechnicianProfiles.UserId`, which is their account ID. The database enforces at most one active booking per request through a unique index covering the `Pending`, `Accepted`, and `InProgress` statuses.
+## Two-factor authentication
 
-Technicians apply to other clients’ posted repairs from the Repair board. In My requests, the client compares applicants’ profiles, experience and proposed dates. Choosing an applicant creates a booking in the selected technician’s My jobs.
+Two-factor authentication (2FA) is optional for each user.
 
-### Where to work in the project
+**Turn it on**
 
-| Path | Responsibility |
+1. Sign in and open **Account → Security (2FA)**.
+2. Select **Set up authenticator app** and scan the QR code with Google Authenticator, Microsoft Authenticator, or another authenticator app.
+3. Enter the 6-digit code the app shows.
+4. Save the 10 recovery codes. Each code works once if the phone is lost.
+
+**Sign in with it**
+
+After the email and password are accepted, the sign-in card asks for the 6-digit code from the app, or a recovery code.
+
+**Security rules**
+
+- The code step expires after 5 minutes, and 5 wrong codes require signing in again.
+- Recovery codes are stored hashed and are removed once used.
+- Turning 2FA off or generating new recovery codes requires the account password.
+
+The endpoints are listed in [docs/API.md](docs/API.md) and implemented in [Controllers/AuthController.cs](Controllers/AuthController.cs).
+
+## Activity log
+
+Every sign-in, failed sign-in, two-factor change and important action is saved in the `AuditLogs` table with the user, the action, the record it changed, the time and the IP address. Administrators read it in **My workspace → Activity log**, with search and an action filter.
+
+- Security events (sign-in, failed sign-in, 2FA codes, 2FA on/off, sign-out) are logged in [Controllers/AuthController.cs](Controllers/AuthController.cs).
+- Other changes are logged automatically: add `[AuditAction("Name", "EntityType")]` to an endpoint and [AuditActionFilter](Controllers/AuditActionFilter.cs) records each successful call.
+- Logging never blocks the user's action; if it fails, the error goes to the server log.
+
+## Running tests
+
+```powershell
+dotnet test RepairConnect.Tests/RepairConnect.Tests.csproj
+```
+
+The tests start the API in memory with a SQLite database, so they do not need SQL Server.
+
+## Database
+
+| Table | Purpose |
 | --- | --- |
-| [Pages/](Pages/) | Razor views and their C# page handlers |
-| [wwwroot/](wwwroot/) | Static assets such as CSS, JavaScript, and images |
-| [Models/](Models/) | C# database entities and enums |
-| [Data/RepairConnectDbContext.cs](Data/RepairConnectDbContext.cs) | Table mappings, relationships, indexes, and constraints |
-| [Data/Migrations/](Data/Migrations/) | Versioned database schema changes and the EF model snapshot |
-| [Program.cs](Program.cs) | Registers Razor Pages and the SQL Server database context |
-| [Properties/launchSettings.json](Properties/launchSettings.json) | Local development launch profiles |
+| `Users` | Accounts, role flags (Client, Technician, Admin), status, and 2FA settings |
+| `TechnicianProfiles` | Technician details and verification status, keyed by the user's ID |
+| `TechnicianDocuments` | Uploaded CVs and certificates |
+| `ServiceCategories` | Repair categories such as plumbing or electrical |
+| `TechnicianCategories` | The categories each technician works in |
+| `RepairRequests` | Repairs posted by clients |
+| `RepairApplications` | Technicians applying to a repair request |
+| `Bookings` | The technician a client chose for a request |
+| `Reviews` | Client reviews of completed jobs |
+| `Notifications` | In-app notifications |
+| `AuditLogs` | Activity log: who did what, on which record, when and from which IP address |
 
-If the team builds backend operations with stored procedures, keep their SQL definitions in version control along with the C# calls. A Razor Page handler can validate the request and call a procedure through the backend data access code. The current migration creates the tables and constraints those procedures would work with.
+Mappings are in [Data/RepairConnectDbContext.cs](Data/RepairConnectDbContext.cs) and [Data/Configurations/](Data/Configurations/). The original design is in the [database design PDF](output/pdf/RepairConnect_Database_Tables.pdf).
 
-## Team workflow
+### Changing the database
 
-Each teammate runs a local app with their own development database. The combined app uses a separate database in the team’s shared test environment. Git shares the C# code and migration files. Data stays in the database where it was created.
-
-### After pulling changes
-
-- Run `dotnet restore` when project dependencies change and `dotnet tool restore` when setting up or when the tool manifest changes.
-- Run `dotnet ef database update -- --environment Development` when you pull a new migration.
-- Run `dotnet build` and test your feature with local data before pushing.
-
-### When your change affects the database
-
-1. Start from the team’s latest `main` and check whether another teammate is changing the same tables.
-2. Update the relevant entities in [Models/](Models/) and their mappings in [RepairConnectDbContext.cs](Data/RepairConnectDbContext.cs).
-3. Give the migration a name that describes the change. For example, if you have just added a booking reference:
+1. Update the entity in [Models/](Models/) and its configuration in [Data/Configurations/](Data/Configurations/).
+2. Create and apply a migration with a descriptive name:
 
    ```powershell
    dotnet ef migrations add AddBookingReference --output-dir Data/Migrations
    dotnet ef database update -- --environment Development
-   dotnet ef migrations has-pending-model-changes
-   dotnet build
    ```
 
-4. Review the generated migration, especially renames, deletions, and new required columns. Test it against your local database.
-5. Commit the model changes, migration, and updated model snapshot together. For the first database setup, include the project configuration, [.NET tool manifest](.config/dotnet-tools.json), this README, and the linked database design PDF so teammates have the code and setup instructions in the same pull. Keep connection secrets, personal IDE configuration, and build output out of the commit.
-6. Push through the team’s normal Git workflow. Teammates pull the migration and apply it to their own local databases.
+3. Review the generated migration, especially renames, deletions, and new required columns.
+4. Commit the model change, the migration, and the updated model snapshot together.
 
-## Deploy to the shared test environment
+Never edit or delete a migration that teammates have already applied.
 
-1. Select the revision of `main` the team wants to test. Use a host that supports ASP.NET Core on .NET 10 and provision a SQL Server database for that environment, for example `RepairConnect_Test`.
-2. Set `ConnectionStrings__RepairConnect` in the hosting environment to the test database connection string using the host’s configuration or secrets settings.
-3. Have one teammate or the deployment pipeline generate and review the SQL for that revision:
+## Deployment
 
-   ```powershell
-   dotnet tool restore
-   dotnet ef migrations script --idempotent --output RepairConnect.Deploy.sql
-   ```
+Pushing to the `development` branch runs [the deployment workflow](.github/workflows/deploy.yml):
 
-4. Apply that script to the **test database** with an account allowed to update its schema, then deploy the matching app revision. Coordinate the rollout if an older app version is still running and the migration changes columns it uses.
-5. Open the deployed app and verify the database schema. As features are completed, smoke-test the client, technician, and admin flows using test accounts.
+1. Builds the React app and the API into one Docker image, plus a migrator image.
+2. Starts the image and checks that it responds.
+3. Pushes both images to GitHub Container Registry.
+4. Connects to the server over SSH, applies database migrations, and restarts the app with Docker Compose.
 
-[Applying EF Core migrations](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying) · [ASP.NET Core configuration](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/configuration/)
+The workflow needs the `DEPLOY_HOST`, `DEPLOY_USER`, and `DEPLOY_SSH_KEY` secrets in the repository's `development` environment. On the server, set the production connection string as the `ConnectionStrings__DefaultConnection` environment variable; it overrides the LocalDB value in [appsettings.json](appsettings.json).
 
 ## Troubleshooting
 
-| Symptom | What to check |
+| Problem | Fix |
 | --- | --- |
-| `dotnet` is unavailable or cannot target `net10.0` | Install a supported SDK, reopen the terminal, and run `dotnet --list-sdks`. |
-| `dotnet ef` is unavailable | Run `dotnet tool restore` from the project folder and verify with `dotnet ef --version`. |
-| Connection refused or timed out | Confirm the SQL Server service is running and the host, instance, and port match. If SSMS connects locally and Rider times out, check whether SQL Server TCP/IP is enabled and listening on the configured port. |
-| Login failed | Verify the authentication method and that your account has access on that SQL Server instance. With Windows Authentication, the CLI runs as your current Windows user. |
-| Certificate trust error on your local server | Compare the connection string with the local Quick start example. Use a trusted server certificate for the shared environment. |
-| `The ConnectionString property has not been initialized.` | The build can succeed before EF Core tries to connect. From the project folder, set `ConnectionStrings:RepairConnect` with the User Secrets command in Quick start, then run `dotnet ef database update -- --environment Development`. Use the host configuration for deployment. |
-| Migration cannot create the database | Ask the SQL Server administrator to create an empty database and grant the permissions needed to apply the schema. |
-| Tables are missing in Rider or SSMS | Confirm you applied the migration, refresh the database tree, and check that the IDE and app point to the same instance and database. |
-| EF reports pending model changes | Pull the latest changes first. If your model differs from the latest migration, add or regenerate the migration for your own schema change before applying it. |
+| `Failed to resolve import "..."` in the browser | A frontend package is missing. Run `npm install` in `frontend`, then restart `npm run dev`. |
+| `Invalid column name ...` or other SQL errors after pulling | Run `dotnet ef database update -- --environment Development`, then restart the backend. |
+| `dotnet ef` is not found | Run `dotnet tool restore` in the project root. |
+| `dotnet ef` asks for .NET 10 but only a newer .NET is installed | Install the .NET 10 SDK. As a temporary workaround, set the environment variable `DOTNET_ROLL_FORWARD=Major`. |
+| `A compatible .NET SDK was not found` | Install the .NET 10 SDK and reopen the terminal. |
+| Cannot connect to SQL Server | Check the SQL Server service or Docker container is running and that `DefaultConnection` matches it. On macOS/Linux, LocalDB is not available, so set the connection string from step 2. |
+| `Login failed for user` | Check the user name, password, or Windows Authentication setting in your connection string. |
+| The website shows Swagger instead of the app | Open the frontend at `http://localhost:5173`, not the API port. |
+| Port 5202 or 5173 is already in use | Stop the other running copy of the backend or frontend, for example the one started from your IDE. |
+| No administrator account exists | Set the `SeedAdmin` values from step 3 and restart the backend in Development. |
+| Lost access to a 2FA account | Sign in with a recovery code. Without one, an administrator can clear `TwoFactorEnabled`, `AuthenticatorKey`, and `TwoFactorRecoveryCodes` for that user in the database. |
+
+## More documentation
+
+- [docs/API.md](docs/API.md): API endpoints, authentication rules, and administrator setup
+- [docs/FRONTEND.md](docs/FRONTEND.md): screens and routes
