@@ -56,6 +56,8 @@ builder.Services.AddDbContext<RepairConnectDbContext>(options =>
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
 {
     options.User.RequireUniqueEmail = true;
+    // The email is the user name; registration already validates its format.
+    options.User.AllowedUserNameCharacters = string.Empty;
     options.Password.RequireDigit = false;
     options.Password.RequiredLength = 6;
     options.Password.RequireNonAlphanumeric = false;
@@ -104,6 +106,19 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
                 await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
             }
         };
+    })
+    // Short-lived cookie that remembers who passed the password step while they enter their 2FA code
+    .AddCookie(IdentityConstants.TwoFactorUserIdScheme, options =>
+    {
+        options.Cookie.Name = "RepairConnect.2FA";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsProduction()
+            ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(5);
+        options.SlidingExpiration = false;
+        options.Events.OnRedirectToLogin = context => ApiJsonError(context, 401, "Authentication required.");
+        options.Events.OnRedirectToAccessDenied = context => ApiJsonError(context, 403, "Access denied.");
     });
 
 // 5. Role-based Authorization Policies

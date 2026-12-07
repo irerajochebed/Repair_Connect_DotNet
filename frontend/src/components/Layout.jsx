@@ -120,6 +120,15 @@ export default function Layout({ children, workspace = false, pageSurface = fals
                           </li>
                         )}
                         <li>
+                          <Link
+                            className="dropdown-item"
+                            to="/security"
+                            onClick={() => setAccountDropdownOpen(false)}
+                          >
+                            Security (2FA)
+                          </Link>
+                        </li>
+                        <li>
                           <button className="dropdown-item" type="button" onClick={handleLogout}>
                             Sign out
                           </button>
@@ -185,6 +194,13 @@ export default function Layout({ children, workspace = false, pageSurface = fals
             <div><dt>Phone</dt><dd>{user.phoneNumber || 'Not provided'}</dd></div>
             <div><dt>Roles</dt><dd>{String(user.roles)}</dd></div>
             <div><dt>Status</dt><dd>{user.status}</dd></div>
+            <div>
+              <dt>Two-factor</dt>
+              <dd>
+                {user.twoFactorEnabled ? 'On' : 'Off'}{' · '}
+                <Link to="/security" onClick={() => setShowProfile(false)}>Manage</Link>
+              </dd>
+            </div>
           </dl>
           <p className="field-hint mt-3">Contact your administrator if your account details need to change.</p>
         </Dialog>
