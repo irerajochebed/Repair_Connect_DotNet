@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using RepairConnect.Controllers;
@@ -132,6 +134,44 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
 
+// 5b. Abuse protection: limit how often one client address can try to sign in, register or enter a 2FA code.
+// This slows down password guessing and code guessing. Limits are read from configuration
+// ("RateLimiting:AuthPermitLimit" requests per "RateLimiting:AuthWindowSeconds"), so tests and demos can change them.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AuthRateLimit.PolicyName, httpContext =>
+    {
+        var configuration = httpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var permitLimit = configuration.GetValue("RateLimiting:AuthPermitLimit", AuthRateLimit.DefaultPermitLimit);
+        var windowSeconds = configuration.GetValue("RateLimiting:AuthWindowSeconds", AuthRateLimit.DefaultWindowSeconds);
+        var clientKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(clientKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Max(1, permitLimit),
+            Window = TimeSpan.FromSeconds(Math.Max(1, windowSeconds)),
+            QueueLimit = 0
+        });
+    });
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+        // Log the path and address only - never the request body, which holds the password or code.
+        logger.LogWarning("Rate limit reached for {Path} from {Address}",
+            context.HttpContext.Request.Path, context.HttpContext.Connection.RemoteIpAddress);
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            title = "Too many requests",
+            status = StatusCodes.Status429TooManyRequests,
+            detail = "Too many attempts. Please wait a minute and try again."
+        }, cancellationToken);
+    };
+});
+
 // 6. Application Services (Business logic layer)
 builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 builder.Services.AddScoped<IAdminTechnicianService, AdminTechnicianService>();
@@ -188,6 +228,11 @@ if (!app.Environment.IsEnvironment("Testing"))
             await DbInitializer.SeedAsync(db, app.Configuration,
                 scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>(),
                 scope.ServiceProvider.GetRequiredService<ILogger<Program>>());
+        // Optional synthetic sample data (DemoData:Enabled + DemoData:Password in User Secrets).
+        if (await db.Database.CanConnectAsync())
+            await DemoDataSeeder.SeedFromConfigurationAsync(db, app.Configuration,
+                scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>(),
+                scope.ServiceProvider.GetRequiredService<ILogger<Program>>());
     }
     catch (Exception exception)
     {
@@ -210,6 +255,7 @@ if (hasFrontend)
     app.UseStaticFiles();
 }
 app.UseCors("FrontendPolicy");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
@@ -238,3 +284,10 @@ static Task ApiJsonError(RedirectContext<CookieAuthenticationOptions> context, i
 }
 
 public partial class Program { }
+
+public static class AuthRateLimit
+{
+    public const string PolicyName = "auth";
+    public const int DefaultPermitLimit = 10;
+    public const int DefaultWindowSeconds = 60;
+}
