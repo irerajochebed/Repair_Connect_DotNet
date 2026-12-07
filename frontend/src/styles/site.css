@@ -617,3 +617,28 @@ body.backoffice-page:has(.app-dialog[open]) #main-content { overflow: hidden; }
   .workspace-content { padding-top: 1rem; }
   .workspace-card-grid > .repair-panel { padding: .9rem; }
 }
+
+/* Two-factor authentication */
+.two-factor-back{border:0;background:none;padding:0;margin-bottom:1.5rem;color:var(--muted);font-size:.875rem;display:inline-flex;gap:.5rem;align-items:center}
+.two-factor-back:hover{color:var(--primary)}
+.two-factor-heading{display:flex;gap:1rem;align-items:flex-start;margin-bottom:1.5rem}
+.two-factor-heading h1,.two-factor-heading h2{font-size:1.25rem;margin:0 0 .35rem}
+.two-factor-heading p{font-size:.875rem;color:var(--muted);margin:0;line-height:1.7;overflow-wrap:anywhere}
+.two-factor-icon{flex:0 0 auto;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--blue-soft);color:var(--primary);border:1px solid var(--border)}
+.two-factor-icon svg{width:20px;height:20px}
+.two-factor-input{text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.1rem;letter-spacing:.12em;padding:.75rem}
+.security-section{padding:3rem 1rem}
+.security-card{max-width:620px;margin:0 auto;padding:2rem}
+.security-status{display:flex;gap:.3rem;width:fit-content;padding:.4rem .85rem;border-radius:999px;font-size:.875rem;margin-bottom:1.5rem;border:1px solid var(--border)}
+.security-status.on{background:#e8f6ef;color:var(--success);border-color:#bfe3cf}
+.security-status.off{background:var(--blue-soft);color:var(--body)}
+.two-factor-setup ol{font-size:.9rem;padding-left:1.2rem;line-height:1.9}
+.qr-box{display:inline-block;padding:.75rem;background:#fff;border:1px solid var(--border);border-radius:8px;margin:.5rem 0 1rem}
+.shared-key{font-size:.85rem;word-break:break-all;color:var(--title)}
+.recovery-codes{border:1px solid var(--border);border-radius:8px;padding:1.25rem;margin-bottom:1.5rem;background:#fbfcfd}
+.recovery-codes h2{font-size:1.05rem;margin-bottom:.4rem}
+.recovery-codes p{font-size:.85rem;color:var(--muted)}
+.recovery-codes ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem 1rem;margin:0 0 1rem}
+.recovery-codes code{font-size:.95rem;color:var(--title)}
+.security-password p{font-size:.875rem}
+@media (max-width:575px){.security-card{padding:1.25rem}.recovery-codes ul{grid-template-columns:1fr}}

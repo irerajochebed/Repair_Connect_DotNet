@@ -11,4 +11,5 @@ public class AuthUserVm
     public DateOnly? DateOfBirth { get; set; }
     public UserRoles Roles { get; set; }
     public UserStatus Status { get; set; }
+    public bool TwoFactorEnabled { get; set; }
 }

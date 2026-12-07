@@ -12,6 +12,11 @@ public class ApplicationUser : IdentityUser<int>
     public string? Address { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    // Two-factor authentication (authenticator app such as Google Authenticator)
+    public string? AuthenticatorKey { get; set; }
+    // Hashed one-time recovery codes, separated by ';'
+    public string? TwoFactorRecoveryCodes { get; set; }
+
     public TechnicianProfile? TechnicianProfile { get; set; }
     public ICollection<RepairRequest> RepairRequests { get; set; } = new List<RepairRequest>();
     public ICollection<TechnicianProfile> ReviewedProfiles { get; set; } = new List<TechnicianProfile>();
