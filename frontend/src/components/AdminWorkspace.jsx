@@ -68,7 +68,7 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
   const [reviewError, setReviewError] = useState('');
 
   // Posted Repairs & Matching
-  const [repairsData, setRepairsData] = useState({ items: [], totalCount: 0, pageIndex: 1, totalPages: 1, hasPreviousPage: false, hasNextPage: false });
+  const [repairsData, setRepairsData] = useState(null);
   const [repairSearch, setRepairSearch] = useState('');
   const [repairStatus, setRepairStatus] = useState('');
   const [repairCategory, setRepairCategory] = useState('');
@@ -133,16 +133,21 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
 
   const loadRepairs = useCallback(async (page = repairsPage) => {
     setRepairsError('');
+    setRepairsData(null);
+    setRepairsPage(page);
     const q = new URLSearchParams({ page, pageSize: 10 });
     if (repairSearch.trim()) q.set('search', repairSearch.trim());
     if (repairStatus) q.set('status', repairStatus);
     if (repairCategory) q.set('categoryId', repairCategory);
     try {
       const res = await api.get(`/api/admin/repairs?${q}`);
-      setRepairsData(res);
-      setRepairsPage(page);
+      setRepairsData({ ...res, filtered: Boolean(repairSearch.trim() || repairStatus || repairCategory) });
     } catch (err) {
-      setRepairsError(err.message);
+      let message = 'We couldn’t load the posted repairs. Please try again.';
+      if (err.status === 401) message = 'Your session has expired. Sign in again to view posted repairs.';
+      if (err.status === 403) message = 'You need an administrator account to view posted repairs.';
+      if (err instanceof TypeError) message = 'Unable to reach RepairConnect. Check your connection and try again.';
+      setRepairsError(message);
     }
   }, [repairsPage, repairSearch, repairStatus, repairCategory]);
 
@@ -596,47 +601,59 @@ export default function AdminWorkspace({ notifications, onReloadNotifications })
               </div>
               <button className="btn btn-outline-primary" type="submit">Search</button>
             </form>
-            {repairsError && <div className="admin-inline-error admin-list-error">{repairsError}</div>}
-            <div className="admin-table-scroll">
-              <table className="admin-table">
-                <thead><tr><th>Repair request</th><th>Client &amp; location</th><th>Suggested date &amp; time</th><th>Lifecycle stage</th><th /></tr></thead>
-                <tbody>
-                  {repairsData.items.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        <strong>{r.title}</strong>
-                        <span className="admin-secondary">{r.categoryName} · {r.urgency} urgency{r.hasImage ? ' · Photo attached' : ''}</span>
-                      </td>
-                      <td><strong>{r.clientName}</strong><span className="admin-secondary">{r.serviceLocation}</span></td>
-                      <td>
-                        {r.preferredDate ? fmtDate(r.preferredDate) : 'Flexible'}
-                        {r.preferredTime && <span className="admin-secondary">{String(r.preferredTime).slice(0, 5)}</span>}
-                      </td>
-                      <td>
-                        <StatusBadge value={r.status} />
-                        <span className="admin-secondary">
-                          {r.lifecycleStage}
-                          {r.assignedTechnicianName ? ` · ${r.assignedTechnicianName}` : ''}
-                          {r.reviewRating ? ` · ★ ${r.reviewRating}/5` : ''}
-                        </span>
-                      </td>
-                      <td>
-                        <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => openRepairModal(r.id)}>
-                          View repair
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="admin-pagination">
-              <span>{repairsData.totalCount} total</span>
-              <div>
-                <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasPreviousPage} onClick={() => loadRepairs(repairsPage - 1)}>Previous</button>
-                <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasNextPage} onClick={() => loadRepairs(repairsPage + 1)}>Next</button>
+            {repairsError ? (
+              <div className="admin-inline-error admin-list-error" role="alert">
+                <span>{repairsError}</span>
+                <button className="btn btn-outline-primary btn-sm" type="button" onClick={() => loadRepairs()}>Retry</button>
               </div>
-            </div>
+            ) : !repairsData ? (
+              <p className="admin-list-state" role="status">Loading posted repairs…</p>
+            ) : repairsData.totalCount === 0 ? (
+              <p className="admin-list-state" role="status">{repairsData.filtered ? 'No repairs match your filters.' : 'No repairs have been posted yet.'}</p>
+            ) : (
+              <>
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead><tr><th>Repair request</th><th>Client &amp; location</th><th>Suggested date &amp; time</th><th>Lifecycle stage</th><th /></tr></thead>
+                    <tbody>
+                      {repairsData.items.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            <strong>{r.title}</strong>
+                            <span className="admin-secondary">{r.categoryName} · {r.urgency} urgency{r.hasImage ? ' · Photo attached' : ''}</span>
+                          </td>
+                          <td><strong>{r.clientName}</strong><span className="admin-secondary">{r.serviceLocation}</span></td>
+                          <td>
+                            {r.preferredDate ? fmtDate(r.preferredDate) : 'Flexible'}
+                            {r.preferredTime && <span className="admin-secondary">{String(r.preferredTime).slice(0, 5)}</span>}
+                          </td>
+                          <td>
+                            <StatusBadge value={r.status} />
+                            <span className="admin-secondary">
+                              {r.lifecycleStage}
+                              {r.assignedTechnicianName ? ` · ${r.assignedTechnicianName}` : ''}
+                              {r.reviewRating ? ` · ★ ${r.reviewRating}/5` : ''}
+                            </span>
+                          </td>
+                          <td>
+                            <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => openRepairModal(r.id)}>
+                              View repair
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="admin-pagination">
+                  <span>{repairsData.totalCount} total</span>
+                  <div>
+                    <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasPreviousPage} onClick={() => loadRepairs(repairsPage - 1)}>Previous</button>
+                    <button className="btn btn-quiet btn-sm" disabled={!repairsData.hasNextPage} onClick={() => loadRepairs(repairsPage + 1)}>Next</button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
