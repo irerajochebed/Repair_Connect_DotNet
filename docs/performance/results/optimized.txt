@@ -1,0 +1,11 @@
+RepairConnect load test - optimized
+Date (UTC)             2026-12-07T14:49:07.804Z
+Target                 http://localhost:5202
+Virtual users          20
+Duration               60s
+Requests               5159
+Requests/second        85.7
+p50 latency (ms)       25.5
+p95 latency (ms)       60.8
+p99 latency (ms)       87.2
+Error rate             0.00%

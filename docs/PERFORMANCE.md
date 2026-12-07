@@ -70,19 +70,25 @@ You can see this yourself: set `"Microsoft.EntityFrameworkCore.Database.Command"
 
 **Behaviour and access control still hold.** The test `TechnicianListingPerformanceTests.OptimizedListing_ReturnsSameResultsAsOriginal` runs both versions on the same synthetic data and checks that the JSON is byte-for-byte identical for five different filter combinations. The other tests check that unapproved technicians stay hidden, that ratings are correct, and that the existing workflow and authorization tests still pass. The endpoint stays anonymous and read-only, as before.
 
-## 5. Results: API (fill in from `docs/performance/results/`)
+## 5. Results: API
+
+Both runs were on 7 Dec 2026, 60 s each, on the same machine and data. Raw files are in `docs/performance/results/` (`baseline.txt`/`.json`, `optimized.txt`/`.json`).
 
 | Metric | Baseline (original) | Optimised | Change |
 | --- | --- | --- | --- |
-| Requests/second | | | |
-| p50 latency (ms) | | | |
-| p95 latency (ms) | | | |
-| p99 latency (ms) | | | |
-| Error rate | | | |
+| Requests (60 s) | 303 | 5,159 | 17x more |
+| Requests/second | 4.8 | 85.7 | 17.9x higher |
+| p50 latency (ms) | 3,852.4 | 25.5 | 99.3% lower |
+| p95 latency (ms) | 8,392.3 | 60.8 | 99.3% lower (138x faster) |
+| p99 latency (ms) | 8,868.4 | 87.2 | 99.0% lower |
+| Error rate | 0.00% | 0.00% | no change |
+| k6 threshold p95 < 1000 ms | failed | passed | |
 
-Environment: ______ (laptop, CPU, RAM, SQL Server 2025 Express, Release build), dataset as in section 1.
+Environment: Lenovo IdeaPad Slim 5 (Intel i7-13620H, 16 GB RAM), Windows 11, SQL Server 2025 Express (localhost\SQLEXPRESS), API in Release, k6 2.4.0 on the same laptop. Dataset as in section 1: 200 technicians, 4,000 completed and reviewed jobs.
 
-**How to read it.** p95 is the time 95% of requests finish within, so it shows what slow users experience. RPS shows how much load the API handles. Both runs use the same machine, data, request mix, users and duration, so the difference comes from the code change.
+**What the numbers mean.** With the original query, 20 users waited about 4 s for half the requests and over 8 s for the slowest 5%. The API could serve fewer than 5 requests a second, because every request pulled the full history of 4,000+ bookings with reviews through a multiplied join. After the change, each request reads only open bookings and gets ratings by `GROUP BY`. The slowest 5% now finish in 61 ms, and throughput is about 18 times higher with no errors.
+
+**How to read p95 and RPS.** p95 is the time 95% of requests finish within, so it shows what slow users experience. RPS shows how much load the API handles. Both runs use the same machine, data, request mix, users and duration, so the difference comes from the code change.
 
 **Limitations and trade-offs**
 * This is one laptop running the API, SQL Server and k6 together, so they compete for CPU. Absolute numbers are lower than on a server. The before/after comparison is still fair.

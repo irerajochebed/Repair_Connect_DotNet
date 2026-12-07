@@ -9,6 +9,14 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Find k6 even if this terminal was opened before k6 was installed (PATH not refreshed yet).
+$k6 = (Get-Command k6 -ErrorAction SilentlyContinue).Source
+if (-not $k6) {
+    $k6 = @("$env:ProgramFiles\k6\k6.exe", "${env:ProgramFiles(x86)}\k6\k6.exe", "$env:LOCALAPPDATA\Microsoft\WinGet\Links\k6.exe") |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if (-not $k6) { throw "k6 not found. Install it with: winget install k6 --source winget" }
 New-Item -ItemType Directory -Force -Path "docs/performance/results" | Out-Null
 
 function Wait-ForApi {
@@ -26,13 +34,17 @@ function Invoke-Run([string]$Label, [string]$Optimized) {
     $env:Performance__OptimizedTechnicianQuery = $Optimized
     $env:ASPNETCORE_URLS = $BaseUrl
     $env:ASPNETCORE_ENVIRONMENT = "Development"   # loads User Secrets (connection string, demo data)
+    # Printing every SQL query to the console slows the API down; keep only warnings during the test.
+    ${env:Logging__LogLevel__Default} = "Warning"
+    ${env:Logging__LogLevel__Microsoft.EntityFrameworkCore} = "Warning"
+    ${env:Logging__LogLevel__Microsoft.AspNetCore} = "Warning"
     $api = Start-Process dotnet -ArgumentList "run", "-c", "Release", "--no-launch-profile" `
         -PassThru -WindowStyle Minimized
     try {
         Wait-ForApi
         # Warm-up so the first (slow) requests do not count.
-        k6 run --quiet -e BASE_URL=$BaseUrl -e LABEL="$Label-warmup" -e VUS=2 -e DURATION=10s loadtests/technicians-available.js | Out-Null
-        k6 run -e BASE_URL=$BaseUrl -e LABEL=$Label -e VUS=$Vus -e DURATION=$Duration loadtests/technicians-available.js
+        & $k6 run --quiet -e BASE_URL=$BaseUrl -e LABEL="$Label-warmup" -e VUS=2 -e DURATION=10s loadtests/technicians-available.js | Out-Null
+        & $k6 run -e BASE_URL=$BaseUrl -e LABEL=$Label -e VUS=$Vus -e DURATION=$Duration loadtests/technicians-available.js
     } finally {
         Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue
         Get-Process RepairConnect -ErrorAction SilentlyContinue | Stop-Process -Force
