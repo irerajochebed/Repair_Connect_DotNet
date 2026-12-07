@@ -52,6 +52,8 @@ API errors return JSON. Unauthenticated admin API requests return 401; authentic
 | POST | `/api/auth/logout` | Signed-in |
 | GET | `/api/auth/me` | Signed-in |
 | GET | `/api/admin/dashboard` | Admin |
+| GET | `/api/admin/audit-logs?search=&action=&page=1&pageSize=20` | Admin; activity log, newest first |
+| GET | `/api/admin/audit-logs/actions` | Admin; action names for the filter |
 | GET | `/api/admin/users?search=&role=&status=&page=1&pageSize=10` | Admin |
 | POST | `/api/admin/users` | Admin; creates a normal Client without switching the current session |
 | PUT | `/api/admin/users/{id}/status` | Admin; JSON status Active or Inactive |

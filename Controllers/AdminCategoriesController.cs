@@ -30,6 +30,7 @@ public sealed class AdminCategoriesController(IServiceCategoryService categories
     }
 
     [HttpPost]
+    [AuditAction("CategoryCreated", "ServiceCategory")]
     [ProducesResponseType(typeof(ServiceCategoryVm), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] SaveServiceCategoryRequest request, CancellationToken cancellationToken)
     {
@@ -44,6 +45,7 @@ public sealed class AdminCategoriesController(IServiceCategoryService categories
     }
 
     [HttpPut("{id:int}")]
+    [AuditAction("CategoryUpdated", "ServiceCategory")]
     [ProducesResponseType(typeof(ServiceCategoryVm), StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(int id, [FromBody] SaveServiceCategoryRequest request, CancellationToken cancellationToken)
     {
@@ -52,6 +54,7 @@ public sealed class AdminCategoriesController(IServiceCategoryService categories
     }
 
     [HttpDelete("{id:int}")]
+    [AuditAction("CategoryDeleted", "ServiceCategory")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {

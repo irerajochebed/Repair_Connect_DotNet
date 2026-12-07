@@ -10,6 +10,7 @@ RepairConnect connects people who need something repaired with verified technici
 - [Getting started](#getting-started)
 - [After pulling changes](#after-pulling-changes)
 - [Two-factor authentication](#two-factor-authentication)
+- [Activity log](#activity-log)
 - [Running tests](#running-tests)
 - [Database](#database)
 - [Deployment](#deployment)
@@ -22,7 +23,7 @@ RepairConnect connects people who need something repaired with verified technici
 | --- | --- |
 | **Client** | Sign up and sign in, post repair requests with a photo, compare technician applicants, book one, follow the job, and leave a review |
 | **Technician** | Apply with a CV or certificates from the same account, browse the repair board, apply to requests, then start and complete booked jobs |
-| **Administrator** | Review technician applications, manage users and their status, manage service categories, view all repairs, and assign technicians |
+| **Administrator** | Review technician applications, manage users and their status, manage service categories, view all repairs, assign technicians, and read the activity log |
 | **Everyone** | In-app notifications and optional two-factor authentication with Google Authenticator or any authenticator app |
 
 ## Tech stack
@@ -182,6 +183,14 @@ After the email and password are accepted, the sign-in card asks for the 6-digit
 
 The endpoints are listed in [docs/API.md](docs/API.md) and implemented in [Controllers/AuthController.cs](Controllers/AuthController.cs).
 
+## Activity log
+
+Every sign-in, failed sign-in, two-factor change and important action is saved in the `AuditLogs` table with the user, the action, the record it changed, the time and the IP address. Administrators read it in **My workspace → Activity log**, with search and an action filter.
+
+- Security events (sign-in, failed sign-in, 2FA codes, 2FA on/off, sign-out) are logged in [Controllers/AuthController.cs](Controllers/AuthController.cs).
+- Other changes are logged automatically: add `[AuditAction("Name", "EntityType")]` to an endpoint and [AuditActionFilter](Controllers/AuditActionFilter.cs) records each successful call.
+- Logging never blocks the user's action; if it fails, the error goes to the server log.
+
 ## Running tests
 
 ```powershell
@@ -204,6 +213,7 @@ The tests start the API in memory with a SQLite database, so they do not need SQ
 | `Bookings` | The technician a client chose for a request |
 | `Reviews` | Client reviews of completed jobs |
 | `Notifications` | In-app notifications |
+| `AuditLogs` | Activity log: who did what, on which record, when and from which IP address |
 
 Mappings are in [Data/RepairConnectDbContext.cs](Data/RepairConnectDbContext.cs) and [Data/Configurations/](Data/Configurations/). The original design is in the [database design PDF](output/pdf/RepairConnect_Database_Tables.pdf).
 
